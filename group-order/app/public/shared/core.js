@@ -1,6 +1,6 @@
 // 주문 한 건의 처음부터 끝까지. 서버와 체험판이 같은 코드를 씁니다.
 // store: get(id) byToken(t) save(o) all()   pay: refund(order, amount, reason)   emit(order, text): 바뀐 내용 알림
-import { RULES, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf } from './rules.js';
+import { RULES, phoneOk, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf } from './rules.js';
 import { toLines, tidySettings } from './menu.js';
 
 export const STATUS = {
@@ -16,11 +16,14 @@ export const FAQ = {
   '취소하면 환불되나요?': '음료만 주문하셨다면 받으실 시간 2시간 전, 디저트가 있으면 전날 오후 3시까지 전액 환불해 드립니다.',
 };
 const HOUR = 3600000, MINUTE = 60000;
+// 헷갈리는 글자(0, O, 1, I)를 뺀 쿠폰 번호. bytes는 8개
+export const couponCode = bytes => Array.from(bytes, b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+const tidyCode = v => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export class Stop extends Error { constructor(m, status = 400) { super(m); this.status = status; } }
 const stop = (m, s) => { throw new Stop(m, s); };
 const text = (v, max, name) => { const s = String(v ?? '').trim(); if (s.length > max) stop(`${name}은 ${max}자까지 적으실 수 있습니다.`); return s; };
 
-export function createCore({ store, pay, pos = null, settings = () => tidySettings(), emit = () => {}, now = Date.now, newId, newToken }) {
+export function createCore({ store, pay, pos = null, settings = () => tidySettings(), emit = () => {}, now = Date.now, newId, newToken, newCode }) {
   // 결제와 취소가 겹쳐 두 번 처리되지 않도록 주문마다 한 번에 하나씩만 실행합니다.
   const locks = new Map();
   const lock = (id, f) => {
@@ -33,7 +36,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
   const add = (o, from, t) => { o.messages.push({ from, text: t, at: now() }); };
   const tell = (o, t) => { add(o, 'system', t); store.save(o); emit(o, t); };
   const need = (o, ...s) => s.includes(o.status) || stop(`지금은 '${STATUS[o.status]}' 상태라 할 수 없습니다.`, 409);
-  const how = o => o.way === 'delivery' ? `${o.addr}로 배달` : '매장 픽업';
+  const how = o => o.way === 'delivery' ? `배달받으실 곳은 ${o.addr}입니다` : '매장에서 받으십니다';
 
   function sameHour(date, time, except) {
     const t = at(date, time);
@@ -65,13 +68,23 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     o.payment.refunds.push({ amount, reason, at: now() });
   }
 
+  // 쿠폰은 그것을 받은 주문 안에 들어 있습니다. 쓴 주문이 돈을 다 돌려받고 끝나면 다시 쓸 수 있습니다.
+  const back = o => !o || (['cancelled', 'expired'].includes(o.status) && (!o.payment || o.payment.refunded >= o.payment.amount));
+  function coupon(code, total = null, self = null) {
+    const k = tidyCode(code), from = k ? store.byCoupon(k) : null, c = from?.review?.coupon;
+    if (!c) stop('쿠폰 번호를 확인해 주세요.', 404);
+    if (c.usedBy && c.usedBy !== self && !back(store.get(c.usedBy))) stop('이미 쓰신 쿠폰입니다.', 409);
+    if (now() > c.until) stop(`${say(c.until).replace(/\).*/, ')')}까지 쓰실 수 있던 쿠폰입니다.`, 409);
+    if (total !== null && total < c.min) stop(`이 쿠폰은 ${won(c.min)}부터 쓰실 수 있습니다.`);
+    return { from, c };
+  }
   function start(input) {
     if (!['pickup', 'delivery'].includes(input?.way)) stop('받는 방법을 골라 주세요.');
     if (!/^\d{4}-\d\d-\d\d$/.test(input.date) || !slots(input.date).includes(input.time)) stop('받으실 날짜와 시간을 다시 골라 주세요.');
     const set = settings(), lines = toLines(input.qty, set), r = check({ ...input, lines }, now());
     if (r.problems.length) stop(r.problems[0].text);
     const name = text(input.name, 40, '성함') || stop('성함을 적어 주세요.');
-    const phone = text(input.phone, 20, '휴대전화').replace(/\D/g, ''); if (!/^0\d{8,10}$/.test(phone)) stop('휴대전화 번호를 확인해 주세요.');
+    const phone = text(input.phone, 20, '휴대전화').replace(/\D/g, ''); if (!phoneOk(phone)) stop('휴대전화 번호를 끝까지 적어 주세요.');
     const addr = input.way === 'delivery' ? text(input.addr, 120, '주소') || stop('배달받으실 곳을 적어 주세요.') : '';
     const proof = PROOFS.includes(input.proof) ? input.proof : stop('필요한 증빙을 골라 주세요.');
     const requests = set.requests.filter(x => Array.isArray(input.requests) && input.requests.includes(x));
@@ -82,7 +95,8 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
       if (biz.no.length !== 10) stop('사업자등록번호 10자리를 적어 주세요.');
       if (!/^\S+@\S+\.\S+$/.test(biz.email)) stop('세금계산서를 받으실 이메일을 확인해 주세요.');
     }
-    return { way: input.way, date: input.date, time: input.time, lines, total: r.total, cups: r.cups, desserts: r.dessert, deadline: r.deadline, freeCancel: r.freeCancel,
+    const cp = input.coupon ? coupon(input.coupon, r.total).c : null;
+    return { way: input.way, date: input.date, time: input.time, lines, subtotal: r.total, coupon: cp && { code: cp.code, amount: cp.amount }, total: r.total - (cp?.amount || 0), cups: r.cups, desserts: r.dessert, deadline: r.deadline, freeCancel: r.freeCancel,
       name, phone, addr, proof, biz, requests, receive, memo: text(input.memo, 300, '요청 사항') };
   }
   const blank = () => ({ id: newId(), token: newToken(), createdAt: now(), status: 'inquiry', messages: [], payment: null, seenGuest: 0, seenShop: 0 });
@@ -93,8 +107,9 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
       let o = input.token ? store.byToken(input.token) : null;
       if (!o || o.status !== 'inquiry') o = blank();
       Object.assign(o, data, { orderedAt: now() });
+      if (o.coupon) { const { from, c } = coupon(o.coupon.code); c.usedBy = o.id; store.save(from); }
       o.why = reasons(o);
-      if (o.why.length) { o.status = 'review'; tell(o, `신청을 받았습니다. ${say(when(o))}, ${how(o)}. 매장에서 확인하고 이곳으로 답을 드리겠습니다.`); } else askPay(o);
+      if (o.why.length) { o.status = 'review'; tell(o, `신청을 받았습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}. 매장에서 확인하고 이곳으로 답을 드리겠습니다.`); } else askPay(o);
       return o;
     },
     ask(token, t) {
@@ -107,6 +122,16 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     },
     see(token) { const o = mine(token); if (o.seenGuest !== o.messages.length) { o.seenGuest = o.messages.length; store.save(o); emit(o); } return o; },
     quote: token => quote(mine(token)),
+    coupon: code => { const { c } = coupon(code); return { code: c.code, amount: c.amount, min: c.min, until: c.until }; },
+    review(token, input) {
+      const o = mine(token), stars = Number(input?.stars), body = text(input?.text, 500, '후기'), w = settings().review;
+      need(o, 'done'); if (o.review) stop('후기를 이미 남겨 주셨습니다.', 409);
+      if (!Number.isInteger(stars) || stars < 1 || stars > 5) stop('별점을 골라 주세요.');
+      if (body.length < 10) stop('후기를 열 글자 이상 적어 주세요.');
+      let c = null; if (w.on) { do c = { code: newCode(), amount: w.amount, min: w.min, until: at(addDays(dateOf(now()), w.days), '23:59'), usedBy: null }; while (store.byCoupon(c.code)); }
+      o.review = { stars, text: body, open: input.open === true, at: now(), seen: false, coupon: c };
+      tell(o, c ? `후기 감사합니다. 다음 주문에 쓰실 ${won(c.amount)} 쿠폰을 드립니다. 번호는 ${c.code}입니다.` : '후기 감사합니다.'); return o;
+    },
     cancel: token => cancelMine(token).then(kick),
   };
   const cancelMine = token => lock(mine(token).id, async () => {
@@ -139,7 +164,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     const p = await approve(o);
     o.payment = { key: paymentKey, amount, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] };
     o.status = 'paid';
-    tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. ${say(when(o))}, ${how(o)}.`);
+    tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`);
     return o;
   });
 
@@ -148,7 +173,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     const o = find(id);
     if (!o.payment && p.status === 'DONE' && p.amount === o.total) {
       o.payment = { key: p.key, amount: p.amount, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] };
-      if (['pay', 'expired'].includes(o.status) && now() < when(o)) { o.status = 'paid'; tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. ${say(when(o))}, ${how(o)}.`); }
+      if (['pay', 'expired'].includes(o.status) && now() < when(o)) { o.status = 'paid'; tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); }
       else { await giveBack(o, p.amount, '취소된 주문의 결제'); tell(o, `취소된 주문에 들어온 결제 ${won(p.amount)}을 전액 환불합니다.`); }
     } else if (o.payment?.key === p.key && p.refunded > o.payment.refunded) {
       const more = p.refunded - o.payment.refunded; o.payment.refunded = p.refunded; o.payment.refunds.push({ amount: more, reason: '결제사에서 환불', at: now() });
@@ -159,7 +184,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
 
   const shop = {
     list: () => store.all(),
-    see(id) { const o = find(id); if (o.seenShop !== o.messages.length) { o.seenShop = o.messages.length; store.save(o); emit(o); } return o; },
+    see(id) { const o = find(id); if (o.seenShop !== o.messages.length || o.review?.seen === false) { o.seenShop = o.messages.length; if (o.review) o.review.seen = true; store.save(o); emit(o); } return o; },
     say(id, t) { const o = find(id); add(o, 'shop', text(t, 1000, '메시지') || stop('내용을 적어 주세요.')); o.seenShop = o.messages.length; store.save(o); emit(o, `니트커피: ${o.messages.at(-1).text}`); return o; },
     act: (id, action, arg) => action === 'pos' ? syncPos(id, true) : act(id, action, arg).then(kick),
   };
@@ -181,7 +206,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
       else if (action === 'make') move(['paid'], 'making', '음료와 디저트를 준비하기 시작했습니다.');
       else if (action === 'ready') move(['paid', 'making'], 'ready', o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : `포장을 마쳤습니다. 매장에서 받아 가세요.`);
       else if (action === 'out') { if (o.way !== 'delivery') stop('배달 주문이 아닙니다.'); move(['ready'], 'out', '배달을 출발했습니다. 걸어서 10분 안에 도착합니다.'); }
-      else if (action === 'done') move(['ready', 'out'], 'done', '전달을 마쳤습니다. 빠진 것이 있으면 이곳에 바로 알려 주세요.');
+      else if (action === 'done') move(['ready', 'out'], 'done', `전달을 마쳤습니다. 빠진 것이 있으면 이곳에 바로 알려 주세요.${settings().review.on ? ` 후기를 남겨 주시면 다음 주문에 쓰실 ${won(settings().review.amount)} 쿠폰을 드립니다.` : ''}`);
       else if (action === 'noshow') {
         need(o, 'ready', 'paid', 'making');
         if (o.way === 'delivery') stop('배달 주문은 손님과 이야기해 정해 주세요.');

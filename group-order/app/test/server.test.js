@@ -52,3 +52,10 @@ test('새 메시지가 바로 전달된다', async () => { const x = await boot(
   const o = (await x.f('/api/ask', { body: { text: '배달되나요?' } })).j, r = await fetch(`${x.base}/api/mine/${o.token}/live`), rd = r.body.getReader(), dec = new TextDecoder(); await rd.read(); x.app.core.shop.say(o.id, '네, 됩니다'); a.match(dec.decode((await rd.read()).value), /네, 됩니다/); await rd.cancel();
 } finally { await x.end(); } });
 test('설정이 위험하면 켜지지 않는다', () => { for (const e of [{}, { SHOP_PASSWORD: 'short' }, { SHOP_PASSWORD: PW, TOSS_SECRET_KEY: 'x' }, { SHOP_PASSWORD: PW, TOSS_CLIENT_KEY: 'live_ck', TOSS_SECRET_KEY: 'test_sk' }, { SHOP_PASSWORD: PW, DEMO: '1', TOSS_CLIENT_KEY: 'test_ck', TOSS_SECRET_KEY: 'test_sk' }]) a.throws(() => createApp({ DB_FILE: ':memory:', ...e })); });
+
+test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', async () => { const x = await boot(); try {
+  const o = (await x.f('/api/orders', { body: order })).j, h = { 'x-order': o.token }, rv = { stars: 5, text: '시간 맞춰 잘 받았습니다.' }; a.equal((await x.f('/api/mine/review', { headers: h, body: rv })).s, 409);
+  await x.app.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' })); for (const k of ['make', 'ready', 'done']) await x.app.core.shop.act(o.id, k);
+  const r = (await x.f('/api/mine/review', { headers: h, body: rv })).j, code = r.review.coupon.code; a.match(code, /^[A-HJ-NP-Z2-9]{8}$/); a.equal((await x.f('/api/coupon', { body: { code } })).j.amount, 5000); a.equal((await x.f('/api/coupon', { body: { code: 'AAAAAAAA' } })).s, 404);
+  const n = (await x.f('/api/orders', { body: { ...order, coupon: code } })).j; a.equal(n.total, o.total - 5000); a.equal((await x.f('/api/orders', { body: { ...order, coupon: code } })).s, 409);
+} finally { await x.end(); } });

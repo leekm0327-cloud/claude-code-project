@@ -5,9 +5,9 @@ import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCore, Stop } from './public/shared/core.js';
+import { createCore, couponCode, Stop } from './public/shared/core.js';
 import { dateOf } from './public/shared/rules.js';
-import { tidySettings } from './public/shared/menu.js';
+import { tidySettings, settingsProblem } from './public/shared/menu.js';
 import { createToss } from './toss.js';
 import { createPlace } from './tossplace.js';
 
@@ -29,12 +29,13 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
 
   const file = env.DB_FILE || './data/orders.db'; if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated); CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated); CREATE INDEX IF NOT EXISTS coupon ON orders(json_extract(body,\'$.review.coupon.code\')); CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');
   let settings = tidySettings(JSON.parse(db.prepare('SELECT body FROM settings WHERE id=1').get()?.body || '{}'));
-  const q = { id: db.prepare('SELECT body FROM orders WHERE id=?'), token: db.prepare('SELECT body FROM orders WHERE token=?'), all: db.prepare('SELECT body FROM orders WHERE updated>? ORDER BY updated DESC'),
+  const q = { id: db.prepare('SELECT body FROM orders WHERE id=?'), token: db.prepare('SELECT body FROM orders WHERE token=?'), all: db.prepare('SELECT body FROM orders WHERE updated>? OR json_extract(body,\'$.review.at\') IS NOT NULL ORDER BY updated DESC'),
+    coupon: db.prepare('SELECT body FROM orders WHERE json_extract(body,\'$.review.coupon.code\')=?'),
     save: db.prepare('INSERT INTO orders VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated, body=excluded.body') };
   const read = r => r && JSON.parse(r.body);
-  const store = { get: id => read(q.id.get(String(id))), byToken: t => read(q.token.get(String(t))), all: () => q.all.all(now() - 90 * DAY).map(read), save: o => q.save.run(o.id, o.token, now(), JSON.stringify(o)) };
+  const store = { get: id => read(q.id.get(String(id))), byToken: t => read(q.token.get(String(t))), byCoupon: c => read(q.coupon.get(String(c))), all: () => q.all.all(now() - 90 * DAY).map(read), save: o => q.save.run(o.id, o.token, now(), JSON.stringify(o)) };
 
   const guests = new Map(), shops = new Set();
   const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
@@ -43,7 +44,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     pay: toss || { refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
     emit: o => { for (const r of guests.get(o.token) || []) send(r, core.forGuest(o)); for (const r of shops) send(r, o); },
     newId: () => { for (;;) { const id = `KN${dateOf(now()).slice(2).replaceAll('-', '')}-${randomBytes(3).toString('hex').toUpperCase()}`; if (!store.get(id)) return id; } },
-    newToken: () => randomBytes(24).toString('base64url'),
+    newToken: () => randomBytes(24).toString('base64url'), newCode: () => couponCode(randomBytes(8)),
   });
 
   // 너무 잦은 요청 막기
@@ -75,12 +76,14 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     if (route === 'GET config') return json(res, { clientKey, demo, now: now(), settings, pos: !!pos });
     if (route === 'POST orders') { limit('o' + ip, 20, 600000); return json(res, core.forGuest(core.guest.order(await body(req)))); }
     if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
+    if (route === 'POST coupon') { limit('k' + ip, 20, 600000); return json(res, core.guest.coupon((await body(req)).code)); }
     if (area === 'mine') {
       const t = String(req.headers['x-order'] || (b === 'live' ? a : ''));
       if (req.method === 'GET' && b === 'live') { const o = core.guest.see(t); if (!guests.has(o.token)) guests.set(o.token, new Set()); const set = guests.get(o.token); stream(req, res, set, core.forGuest(o)); req.on('close', () => set.size || guests.delete(o.token)); return; }
       if (req.method === 'GET' && !a) return json(res, core.forGuest(core.guest.see(t)));
       if (req.method === 'GET' && a === 'quote') return json(res, core.guest.quote(t));
       if (req.method === 'POST' && a === 'cancel') { limit('c' + ip, 10, 600000); return json(res, core.forGuest(await core.guest.cancel(t))); }
+      if (req.method === 'POST' && a === 'review') { limit('r' + ip, 10, 600000); return json(res, core.forGuest(core.guest.review(t, await body(req)))); }
       if (req.method === 'POST' && a === 'demo-pay' && demo) { const o = core.guest.see(t); return json(res, core.forGuest(await core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' })))); }
     }
     if (route === 'POST webhook' && toss) { // 알림 내용은 믿지 않고, 결제사에 다시 물어본 결과만 씁니다.
@@ -99,7 +102,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (req.method === 'POST' && a === 'logout') { sessions.delete(cookie(req)); return json(res, { ok: true }); }
       if (req.method === 'GET' && a === 'orders') return json(res, core.shop.list());
       if (req.method === 'GET' && a === 'live') return stream(req, res, shops);
-      if (req.method === 'POST' && a === 'settings') { settings = tidySettings(await body(req)); db.prepare('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body').run(JSON.stringify(settings)); return json(res, settings); }
+      if (req.method === 'POST' && a === 'settings') { const x = await body(req), bad = settingsProblem(x); if (bad) throw new Stop(bad); settings = tidySettings(x); db.prepare('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body').run(JSON.stringify(settings)); return json(res, settings); }
       if (req.method === 'POST' && a === 'orders' && b) {
         const x = await body(req);
         return json(res, x.action === 'see' ? core.shop.see(b) : x.action === 'say' ? core.shop.say(b, x.text) : await core.shop.act(b, x.action, x));

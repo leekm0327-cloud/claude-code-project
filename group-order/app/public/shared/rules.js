@@ -32,6 +32,9 @@ export const dayKind = d => dow(d) === 0 ? 'sunday' : dow(d) === 6 || RULES.holi
 export const hoursOf = d => RULES.hours[dayKind(d)];
 export const peakOf = d => dayKind(d) === 'weekday' ? RULES.peak.weekday : RULES.peak.weekend;
 export const slots = d => { const [o, c] = hoursOf(d), r = []; for (let t = at(d, o); t <= at(d, c); t += 30 * MIN) r.push(timeOf(t)); return r; };
+// '5,000원'은 5000, '5천원'처럼 숫자가 아닌 글이 섞이면 NaN
+export const money = v => { const m = /^\s*(\d[\d,]*)\s*원?\s*$/.exec(String(v ?? '')); return m ? Number(m[1].replaceAll(',', '')) : NaN; };
+export const phoneOk = v => /^(010\d{8}|0(?!10)\d{8,10})$/.test(String(v ?? '').replace(/\D/g, ''));
 export const won = n => n.toLocaleString('ko-KR') + '원';
 export const say = ms => { const d = dateOf(ms), [h, m] = timeOf(ms).split(':').map(Number);
   return `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[dow(d)]}) ${h === 12 ? '낮' : h < 12 ? '오전' : '오후'} ${h % 12 || 12}시${m ? ` ${m}분` : ''}`; };
@@ -58,7 +61,7 @@ export function check({ way, date, time, lines }, now) {
   limits.push(when - RULES.leadHours * HOUR);
   out.deadline = Math.min(...limits);
   out.freeCancel = dessert ? at(eve, RULES.freeCancelDessert) : when - RULES.freeCancelHours * HOUR;
-  if (now > out.deadline) no('late', `이 주문은 ${say(out.deadline)}까지 받았습니다. 더 뒤의 시간을 골라 주시거나 전화로 문의해 주세요.`);
+  if (now > out.deadline) no('late', `이 주문은 ${say(out.deadline)}에 마감되었습니다. 더 뒤의 날짜나 시간을 골라 주세요.`);
 
   const [ps, pe] = peakOf(date);
   if (when >= at(date, ps) && when <= at(date, pe)) {

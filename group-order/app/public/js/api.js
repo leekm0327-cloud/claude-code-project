@@ -9,7 +9,7 @@ export const config = async () => { const c = await call('config'); skew = c.now
 const now = () => Date.now() + skew;
 const script = src => new Promise((ok, no) => { if (window.TossPayments) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('결제창을 불러오지 못했습니다. 다시 눌러 주세요.')); document.head.append(s); });
 export const guestApi = cfg => ({
-  now, settings: () => cfg.settings, order: x => call('orders', { body: x }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
+  now, settings: () => cfg.settings, order: x => call('orders', { body: x }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), review: (token, x) => call('mine/review', { token, body: x }), coupon: code => call('coupon', { body: { code } }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
   async pay(o, method) {
     if (cfg.demo) return call('mine/demo-pay', { token: o.token, body: {} });
     if (!cfg.clientKey) throw new Error('온라인 결제를 준비하고 있습니다. 아래 채팅으로 알려 주시면 안내해 드리겠습니다.');

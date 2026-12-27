@@ -20,12 +20,29 @@ export const DEFAULTS = {
   beans: { cotton: { on: true, extra: 0 }, silk: { on: true, extra: 0 }, decaf: { on: true, extra: 0 } },
   requests: ['컵마다 메뉴 이름을 적어 주세요', '시럽을 따로 챙겨 주세요', '얼음을 적게 넣어 주세요', '빨대를 넉넉히 넣어 주세요', '냅킨을 넉넉히 넣어 주세요', '도착하기 10분 전에 전화해 주세요'],
   receive: [],
+  // 후기 쿠폰 (제안값). 별점과 관계없이 후기를 쓴 모든 분께 같은 금액을 드립니다.
+  review: { on: true, amount: 5000, min: 50000, days: 90 },
 };
 const words = (v, max, len) => [...new Set((Array.isArray(v) ? v : []).map(s => String(s).trim().slice(0, len)).filter(Boolean))].slice(0, max);
+// 저장할 수 없는 값이면 이유를 알려 줍니다. 조용히 고쳐 저장하지 않습니다.
+export function settingsProblem(x = {}) {
+  const between = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi, w = x.review || {};
+  if (!BEANS.some(b => x.beans?.[b.id]?.on)) return '원두는 하나 이상 켜 두셔야 합니다.';
+  if (BEANS.some(b => !between(x.beans?.[b.id]?.extra, 0, 10000))) return '더 받을 금액은 10,000원까지 숫자로 적어 주세요.';
+  const list = v => (Array.isArray(v) ? v : []).map(s => String(s).trim()).filter(Boolean);
+  if (list(x.requests).length > 12 || list(x.requests).some(s => s.length > 40)) return '미리 저장해 둔 요청은 12개, 한 줄에 40자까지입니다.';
+  if (list(x.receive).length > 4 || list(x.receive).some(s => s.length > 60)) return '받으실 모습은 4개, 한 줄에 60자까지입니다.';
+  if (!between(w.amount, 100, 100000)) return '쿠폰 금액은 100원부터 100,000원까지 숫자로 적어 주세요.';
+  if (!between(w.min, w.amount + 1000, 10000000)) return '쿠폰을 쓸 수 있는 금액은 쿠폰보다 1,000원 이상 크게 적어 주세요.';
+  if (!between(w.days, 1, 365)) return '쿠폰을 쓸 수 있는 날수는 1일부터 365일까지입니다.';
+  return '';
+}
 export function tidySettings(x = {}) {
   const beans = Object.fromEntries(BEANS.map(b => { const v = x.beans?.[b.id] ?? DEFAULTS.beans[b.id], extra = Math.floor(Number(v.extra)); return [b.id, { on: !!v.on, extra: extra > 0 && extra <= 10000 ? extra : 0 }]; }));
   if (!Object.values(beans).some(b => b.on)) beans.cotton.on = true;
-  return { beans, requests: words(x.requests ?? DEFAULTS.requests, 12, 40), receive: words(x.receive ?? DEFAULTS.receive, 4, 60) };
+  const int = (v, lo, hi, d) => { const n = Math.floor(Number(v)); return n >= lo && n <= hi ? n : d; }, w = x.review ?? DEFAULTS.review, dw = DEFAULTS.review, amount = int(w.amount, 100, 100000, dw.amount);
+  const review = { on: !!w.on, amount, min: Math.max(int(w.min, 0, 10000000, dw.min), amount + 1000), days: int(w.days, 1, 365, dw.days) };
+  return { beans, review, requests: words(x.requests ?? DEFAULTS.requests, 12, 40), receive: words(x.receive ?? DEFAULTS.receive, 4, 60) };
 }
 // 고를 수 있는 항목 하나하나. 음료는 온도와 원두로 나뉩니다.
 export const itemsOf = set => MENU.flatMap(m => m.kind === 'drink'

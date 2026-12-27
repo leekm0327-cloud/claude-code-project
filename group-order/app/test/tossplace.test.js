@@ -8,3 +8,5 @@ test('주문서 출력까지 요청하고 금액이 맞는다', () => run(() => 
 test('이미 들어간 주문이면 다시 만들지 않는다', () => run(c => c.m === 'POST' ? [400, '중복'] : [200, { id: '9' }], async p => a.equal(await p.send(o, 0), '9')));
 test('거절되면 이유를 알려 준다', () => run(c => c.m === 'POST' ? [401, '키 확인'] : [404, '없음'], async p => a.rejects(() => p.send(o, 0), /키 확인/)));
 test('취소는 결제 기록부터, 두 번 눌러도 한 번', () => run(c => [200, c.u.includes('by-order-id') ? [{ id: '5' }, { id: '6', cancelledAt: 'x' }] : { id: '9', orderState: 'OPENED' }], async (p, c) => { await p.cancel(o, 0); a.deepEqual(c.filter(x => x.m === 'POST').map(x => x.u), ['/payment/payments/5/cancel', '/order/orders/9/cancel?printOrderSheet=true']); }));
+
+test('쿠폰을 쓴 주문도 포스 금액이 맞는다', () => run(() => [200, { id: '9' }], async (p, c) => { await p.send({ ...o, subtotal: 105800, total: 100800, payment: { ...o.payment, amount: 100800, refunded: 0 } }, 0); const k = c[0].b.order.chargePrice; a.deepEqual([k.listPrice, k.discountAmount, k.totalAmount], [105800, -5000, 100800]); }));

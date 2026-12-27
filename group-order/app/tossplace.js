@@ -22,7 +22,7 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
             item: { title: l.label, category: { title: l.kind === 'drink' ? '단체주문 음료' : '단체주문 디저트' } },
             itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: l.price, isTaxFree: false, taxInclusive: true },
           })),
-          chargePrice: { listPrice: o.total, discountAmount: net - o.total, serviceChargeAmount: 0, totalAmount: net, ...money },
+          chargePrice: { listPrice: o.subtotal ?? o.total, discountAmount: net - (o.subtotal ?? o.total), serviceChargeAmount: 0, totalAmount: net, ...money },
         },
         payments: [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: '토스페이먼츠', transactionId: o.payment.key.slice(0, 128) } }],
       };
