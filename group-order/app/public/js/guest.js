@@ -22,15 +22,16 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   function openAsk() { ask.set(order?.messages || []); sheet.showModal(); const l = $$(sheet, '.log'); l.scrollTop = l.scrollHeight; }
 
   // 주문하기
-  const spread = (n, sweet) => { const m = Number(today().slice(5, 7)), hot = Math.floor(n * (m >= 11 || m <= 3 ? .4 : .2)); return { [`ame-ice-${draft.bean}`]: n - hot, [`ame-hot-${draft.bean}`]: hot, ...(sweet && { fpl: n }) }; };
+  const spread = (n, sweet) => { const m = Number(today().slice(5, 7)), hot = Math.floor(n * (m >= 11 || m <= 3 ? .4 : .2)); return { [`ame-ice-${draft.split.ame[0]}`]: n - hot, [`ame-hot-${draft.split.ame[0]}`]: hot, ...(sweet && { fpl: n }) }; };
   const sweets = () => MENU.some(i => i.kind === 'dessert' && draft.qty[i.id]);
   const lines = () => toLines(draft.qty, set);
   const issue = (date, time) => { const l = lines(); return R.check({ way: 'pickup', date, time, lines: l.length ? l : [{ kind: 'drink', price: 1, qty: 1 }] }, now()).problems[0]; };
   const open = d => R.slots(d).some(t => !issue(d, t));
   function showForm(msg = '') {
     tried = false; set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
-    if (!draft) { draft = { people: 20, bean: on[0].id, way: 'pickup', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '' }; draft.qty = spread(20); }
-    if (!on.some(b => b.id === draft.bean)) draft.bean = on[0].id;
+    if (!draft) { draft = { people: 20, split: {}, way: 'pickup', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '' }; draft.fresh = true; }
+    for (const m of MENU) if (m.kind === 'drink') { const s = (draft.split[m.id] || []).filter(id => on.some(b => b.id === id)); draft.split[m.id] = s.length ? s : [on[0].id]; }
+    if (draft.fresh) { draft.fresh = false; draft.qty = spread(20); }
     while (!R.slots(draft.date).length || draft.date < today()) draft.date = R.addDays(draft.date, 1); draft.page = undefined;
     if (!R.slots(draft.date).includes(draft.time)) draft.time = R.slots(draft.date)[0];
     const f = (k, label, attr = '') => `<div class="field"><label for="g-${k}">${label}</label><input id="g-${k}" data-f="${k}" value="${esc(draft[k])}" ${attr}></div>`;
@@ -38,7 +39,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       ${msg ? `<p class="note bad" role="alert">${esc(msg)}</p>` : ''}
       <section class="hero"><h1><label for="g-people">몇 분이 드시나요</label></h1><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}"><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 50, 100].map(n => `<button type="button" data-n="${n}">${n}명</button>`).join('')}</div></section>
       <section id="when"><h2>언제 받으시나요</h2><div class="cal" data-cal></div><div data-times></div><div data-prob aria-live="polite"></div></section>
-      <section><h2>어떤 원두로 내릴까요</h2><div class="beans" role="group" aria-label="원두">${on.map(b => `<button type="button" class="bean" data-bean="${b.id}"><span class="pic"><img src="img/${b.id}.webp" alt="" width="410" height="420"></span><b>${b.name}</b><span>${b.note}${set.beans[b.id].extra ? `<br>한 잔에 ${won(set.beans[b.id].extra)} 추가` : ''}</span><em data-count="${b.id}"></em></button>`).join('')}</div><p class="sub" data-beanhint></p><div data-drinks></div></section>
+      <section id="menu"><h2>어떤 음료를 드릴까요</h2><div data-drinks></div></section>
       <section><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><div data-sweets></div></section>
       <section><h2>어떻게 받으시나요</h2><div class="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>매장에서 받기</b><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>배달로 받기</b><span>12만원부터, 배달비 없음</span></button></div>
         <div data-addr>${f('addr', '배달받으실 곳', 'autocomplete="street-address" maxlength="120" placeholder="건물 이름과 층"')}<p class="sub">걸어서 10분 안을 기준으로 가져다드립니다. 더 먼 곳은 확인해 드립니다.</p></div>
@@ -56,11 +57,14 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     form.addEventListener('focusout', e => (e.target.dataset.k || e.target.id === 'g-people') && setTimeout(update));
     form.onsubmit = submit;
   }
-  function people(v) { const n = clamp(v); draft.people = n; if (n) draft.qty = spread(n, sweets()); }
+  function people(v) { const n = clamp(v); draft.people = n; if (n) { const s = sweets(); for (const k in draft.split) draft.split[k].length = 1; draft.qty = spread(n, s); drinks(); } }
   const stepper = (key, label, name) => `<div class="st" data-st="${key}">${label ? `<span>${label}</span>` : ''}<button type="button" data-k="${key}" data-d="-1" aria-label="${name} 하나 빼기">−</button><input id="g-${key}" data-k="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-k="${key}" data-d="1" aria-label="${name} 하나 더하기">+</button></div>`;
   function drinks() {
-    const it = itemsOf(set), row = (m, list) => `<div class="mi"><div class="nm">${m.name}<span>${won(list[0].price)}</span></div><div class="ct">${list.map(i => stepper(i.key, i.temp ? TEMPS[i.temp] : '', i.label)).join('')}</div></div>`;
-    $$(root, '[data-drinks]').innerHTML = MENU.filter(m => m.kind === 'drink').map(m => row(m, it.filter(i => i.id === m.id && i.bean === draft.bean))).join('');
+    const it = itemsOf(set), on = BEANS.filter(b => set.beans[b.id].on), nm = m => `<div class="nm">${m.name}<span>${won(m.price)}</span></div>`;
+    const steps = list => `<div class="ct">${list.map(i => stepper(i.key, i.temp ? TEMPS[i.temp] : '', i.label)).join('')}</div>`;
+    const row = (m, list) => `<div class="mi">${nm(m)}${steps(list)}</div>`;
+    const pick = (m, n, bean) => `<div class="pick" data-pick="${m.id}-${bean}" data-n0="${n}"><div class="chips" role="group" aria-label="${m.name} 원두">${on.map(b => `<button type="button" data-bean="${m.id}:${n}:${b.id}" aria-pressed="${b.id === bean}" ${b.id !== bean && draft.split[m.id].includes(b.id) ? 'disabled' : ''}>${b.name}${set.beans[b.id].extra ? ` +${won(set.beans[b.id].extra)}` : ''}</button>`).join('')}</div><p class="sub">${BEANS.find(b => b.id === bean).note}</p></div>`;
+    $$(root, '[data-drinks]').innerHTML = MENU.filter(m => m.kind === 'drink').map(m => `<div class="dr">${draft.split[m.id].map((bean, n) => `<div class="mi">${n ? `<div class="nm">${m.name}<button type="button" class="link" data-unsplit="${m.id}:${n}">빼기</button></div>` : nm(m)}${steps(it.filter(i => i.id === m.id && i.bean === bean))}</div>${pick(m, n, bean)}`).join('')}${draft.split[m.id].length < on.length ? `<button type="button" class="link" data-split="${m.id}">다른 원두로 나눠 담기</button>` : ''}</div>`).join('');
     $$(root, '[data-sweets]').innerHTML = MENU.filter(m => m.kind === 'dessert').map(m => row(m, it.filter(i => i.id === m.id))).join('');
   }
   function calendar() {
@@ -85,9 +89,9 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const q = s => $$(root, s), l = lines(), r = R.check({ ...draft, lines: l }, now()), some = l.length > 0, active = document.activeElement;
     if (q('#g-people') !== active) q('#g-people').value = draft.people || ''; for (const b of root.querySelectorAll('[data-n]')) b.setAttribute('aria-pressed', String(Number(b.dataset.n) === draft.people));
     for (const e of root.querySelectorAll('[data-st]')) { const n = draft.qty[e.dataset.st] || 0, i = $$(e, 'input'); if (i !== active) i.value = n; e.classList.toggle('on', n > 0); }
-    for (const b of root.querySelectorAll('[data-bean]')) b.setAttribute('aria-pressed', String(b.dataset.bean === draft.bean));
-    for (const e of root.querySelectorAll('[data-count]')) { const n = l.filter(x => x.bean === e.dataset.count).reduce((a, x) => a + x.qty, 0); e.textContent = n ? `${n}잔` : ''; }
-    q('[data-beanhint]').textContent = `${BEANS.find(b => b.id === draft.bean).name}로 내릴 음료입니다. 다른 원두를 누르면 나눠 담으실 수 있습니다.`;
+    const cups = (id, bean) => Object.keys(TEMPS).reduce((a, t) => a + (draft.qty[`${id}-${t}-${bean}`] || 0), 0);
+    for (const e of root.querySelectorAll('[data-pick]')) { const [id, bean] = e.dataset.pick.split('-'); e.hidden = e.dataset.n0 === '0' && !cups(id, bean); }
+    for (const e of root.querySelectorAll('[data-split]')) e.hidden = draft.split[e.dataset.split].some(b => !cups(e.dataset.split, b));
     q('[data-do=sweet]').textContent = sweets() ? '디저트 모두 빼기' : '휘낭시에를 한 분에 하나씩 담기';
     for (const b of root.querySelectorAll('[data-way]')) b.setAttribute('aria-pressed', String(b.dataset.way === draft.way)); for (const b of root.querySelectorAll('[data-recv]')) b.setAttribute('aria-pressed', String(set.receive[b.dataset.recv] === draft.receive));
     q('[data-addr]').hidden = draft.way !== 'delivery'; q('[data-biz]').hidden = draft.proof !== '세금계산서';
@@ -104,7 +108,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
   async function submit(e) {
     e.preventDefault(); tried = true; const { r, ok } = update(), err = $$(root, '[data-err]');
-    if (!ok) { const m = missing()[0], code = r.problems[0]?.code, to = code ? $$(root, code === 'delivery' ? '.ways' : code === 'empty' ? '.beans' : '#when') : $$(root, `#g-${m[2]}`); to.scrollIntoView({ block: 'center' }); if (!code) to.focus({ preventScroll: true }); if (code === 'delivery' || !code) flash(err.textContent, to); return; }
+    if (!ok) { const m = missing()[0], code = r.problems[0]?.code, to = code ? $$(root, code === 'delivery' ? '.ways' : code === 'empty' ? '#menu' : '#when') : $$(root, `#g-${m[2]}`); to.scrollIntoView({ block: 'center' }); if (!code) to.focus({ preventScroll: true }); if (code === 'delivery' || !code) flash(err.textContent, to); return; }
     const btns = root.querySelectorAll('.go'); btns.forEach(b => { b.disabled = true; });
     try { hold(await api.order({ ...draft, memo: [...draft.mine, draft.memo.trim()].filter(Boolean).join(', ').slice(0, 300), token: order?.status === 'inquiry' ? state.token : undefined })); showOrder(); scrollTo(0, 0); }
     catch (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'center' }); btns.forEach(b => { b.disabled = false; }); }
@@ -136,7 +140,9 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     else if (d.p) people(Math.max(1, (draft.people || 0) + Number(d.p))); else if (d.n) people(d.n);
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     else if (d.day) pickDay(d.day); else if (d.time) draft.time = d.time;
-    else if (d.bean) { draft.bean = d.bean; drinks(); }
+    else if (d.bean) { const [id, n, to] = d.bean.split(':'), from = draft.split[id][n]; if (to !== from) { for (const t in TEMPS) { draft.qty[`${id}-${t}-${to}`] = draft.qty[`${id}-${t}-${from}`] || 0; draft.qty[`${id}-${t}-${from}`] = 0; } draft.split[id][n] = to; drinks(); $$(root, `[data-bean="${d.bean}"]`).focus({ preventScroll: true }); } }
+    else if (d.split) { const s = draft.split[d.split]; s.push(BEANS.find(x => set.beans[x.id].on && !s.includes(x.id)).id); drinks(); $$(root, `[data-k="${d.split}-ice-${s.at(-1)}"][data-d="1"]`).focus({ preventScroll: true }); }
+    else if (d.unsplit) { const [id, n] = d.unsplit.split(':'), [gone] = draft.split[id].splice(n, 1); for (const t in TEMPS) draft.qty[`${id}-${t}-${gone}`] = 0; drinks(); }
     else if (d.way) draft.way = d.way; else if (d.recv) draft.receive = set.receive[d.recv];
     else if (d.req) draft.requests = flip(draft.requests, set.requests[d.req]); else if (d.own) draft.mine = flip(draft.mine, saved()[d.own]); else if (d.del) keep('requests', saved().filter((_, i) => i !== Number(d.del)));
     else if (d.do === 'save') { const m = draft.memo.trim(); keep('requests', [...saved(), m].slice(-8)); if (saved().includes(m)) { draft.mine.push(m); draft.memo = $$(root, '#g-memo').value = ''; } }
