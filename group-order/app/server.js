@@ -1,0 +1,141 @@
+import http from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createCore, Stop } from './public/shared/core.js';
+import { dateOf } from './public/shared/rules.js';
+import { createToss } from './toss.js';
+
+const DAY = 86400000, PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
+
+export function createApp(env = process.env, { now = Date.now } = {}) {
+  const demo = env.DEMO === '1', clientKey = env.TOSS_CLIENT_KEY || '', secret = env.TOSS_SECRET_KEY || '';
+  if (!env.SHOP_PASSWORD || env.SHOP_PASSWORD.length < 10) throw new Error('SHOP_PASSWORD를 10자 이상으로 정해 주세요.');
+  if (demo && secret) throw new Error('DEMO=1과 결제 키를 함께 쓸 수 없습니다.');
+  if (!!clientKey !== !!secret) throw new Error('TOSS_CLIENT_KEY와 TOSS_SECRET_KEY는 한 쌍으로 넣어 주세요.');
+  if (secret && clientKey.startsWith('live') !== secret.startsWith('live')) throw new Error('결제 키 한 쌍이 서로 다릅니다. 테스트 키와 실제 키가 섞였습니다.');
+  const origin = (env.PUBLIC_URL || '').replace(/\/$/, ''), https = origin.startsWith('https:');
+  const toss = secret ? createToss(secret, env.TOSS_API) : null;
+
+  const file = env.DB_FILE || './data/orders.db'; if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated)');
+  const q = { id: db.prepare('SELECT body FROM orders WHERE id=?'), token: db.prepare('SELECT body FROM orders WHERE token=?'), all: db.prepare('SELECT body FROM orders WHERE updated>? ORDER BY updated DESC'),
+    save: db.prepare('INSERT INTO orders VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated, body=excluded.body') };
+  const read = r => r && JSON.parse(r.body);
+  const store = { get: id => read(q.id.get(String(id))), byToken: t => read(q.token.get(String(t))), all: () => q.all.all(now() - 90 * DAY).map(read), save: o => q.save.run(o.id, o.token, now(), JSON.stringify(o)) };
+
+  const guests = new Map(), shops = new Set();
+  const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
+  const core = createCore({
+    store, now,
+    pay: toss || { refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
+    emit: o => { for (const r of guests.get(o.token) || []) send(r, core.forGuest(o)); for (const r of shops) send(r, o); },
+    newId: () => { for (;;) { const id = `KN${dateOf(now()).slice(2).replaceAll('-', '')}-${randomBytes(3).toString('hex').toUpperCase()}`; if (!store.get(id)) return id; } },
+    newToken: () => randomBytes(24).toString('base64url'),
+  });
+
+  // 너무 잦은 요청 막기
+  const hits = new Map();
+  const limit = (key, max, ms) => { const t = now(), h = hits.get(key); if (!h || h.until < t) hits.set(key, { n: 1, until: t + ms }); else if (++h.n > max) throw new Stop('요청이 너무 잦습니다. 잠시 뒤 다시 해 주세요.', 429); };
+  // 앞에 프록시가 하나 있을 때 그 프록시가 마지막에 붙인 주소만 믿습니다.
+  const ipOf = req => (env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
+  const sessions = new Map(), hash = s => createHash('sha256').update(String(s)).digest();
+  const cookie = req => /(?:^|; )shop=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
+  const isShop = req => { const c = cookie(req), until = sessions.get(c); if (until > now()) return true; sessions.delete(c); return false; };
+  const body = async req => {
+    if (!/^application\/json/.test(req.headers['content-type'] || '')) throw new Stop('요청 형식이 다릅니다.', 415);
+    let s = '', n = 0; for await (const c of req) { n += c.length; if (n > 20000) throw new Stop('보내신 내용이 너무 깁니다.', 413); s += c; }
+    try { return JSON.parse(s) || {}; } catch { throw new Stop('요청을 읽지 못했습니다.'); }
+  };
+  const json = (res, data, code = 200) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
+  const go = (res, to) => { res.writeHead(303, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
+  const stream = (req, res, set, first) => {
+    if (set.size >= 20) throw new Stop('열어 둔 화면이 너무 많습니다.', 429);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); set.add(res); if (first) send(res, first);
+    req.on('close', () => set.delete(res));
+  };
+
+  async function api(req, res, url) {
+    const [, , area, a, b] = url.pathname.split('/'), ip = ipOf(req), route = `${req.method} ${area}`;
+    if (req.method === 'POST' && area !== 'webhook') { // 다른 사이트에서 대신 보내는 요청 막기
+      const from = req.headers.origin; if (from && from !== (origin || `http://${req.headers.host}`)) throw new Stop('허용하지 않는 요청입니다.', 403);
+    }
+    if (route === 'GET config') return json(res, { clientKey, demo, now: now() });
+    if (route === 'POST orders') { limit('o' + ip, 20, 600000); return json(res, core.forGuest(core.guest.order(await body(req)))); }
+    if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
+    if (area === 'mine') {
+      const t = String(req.headers['x-order'] || (b === 'live' ? a : ''));
+      if (req.method === 'GET' && b === 'live') { const o = core.guest.see(t); if (!guests.has(o.token)) guests.set(o.token, new Set()); const set = guests.get(o.token); stream(req, res, set, core.forGuest(o)); req.on('close', () => set.size || guests.delete(o.token)); return; }
+      if (req.method === 'GET' && !a) return json(res, core.forGuest(core.guest.see(t)));
+      if (req.method === 'GET' && a === 'quote') return json(res, core.guest.quote(t));
+      if (req.method === 'POST' && a === 'cancel') { limit('c' + ip, 10, 600000); return json(res, core.forGuest(await core.guest.cancel(t))); }
+      if (req.method === 'POST' && a === 'demo-pay' && demo) { const o = core.guest.see(t); return json(res, core.forGuest(await core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' })))); }
+    }
+    if (route === 'POST webhook' && toss) { // 알림 내용은 믿지 않고, 결제사에 다시 물어본 결과만 씁니다.
+      limit('w' + ip, 300, 60000); const x = await body(req), key = x?.data?.paymentKey;
+      if (typeof key === 'string' && key.length <= 200) { const p = await toss.find(key); if (store.get(p.orderId)) await core.sync(p.orderId, p); }
+      return json(res, { ok: true });
+    }
+    if (area === 'shop') {
+      if (req.method === 'POST' && a === 'login') {
+        limit('l' + ip, 8, 900000); const x = await body(req);
+        if (!timingSafeEqual(hash(x.password), hash(env.SHOP_PASSWORD))) throw new Stop('비밀번호가 다릅니다.', 401);
+        const s = randomBytes(32).toString('base64url'); sessions.set(s, now() + 7 * DAY);
+        res.setHeader('Set-Cookie', `shop=${s}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${https ? '; Secure' : ''}`); return json(res, { ok: true });
+      }
+      if (!isShop(req)) throw new Stop('매장 비밀번호로 들어와 주세요.', 401);
+      if (req.method === 'POST' && a === 'logout') { sessions.delete(cookie(req)); return json(res, { ok: true }); }
+      if (req.method === 'GET' && a === 'orders') return json(res, core.shop.list());
+      if (req.method === 'GET' && a === 'live') return stream(req, res, shops);
+      if (req.method === 'POST' && a === 'orders' && b) {
+        const x = await body(req);
+        return json(res, x.action === 'see' ? core.shop.see(b) : x.action === 'say' ? core.shop.say(b, x.text) : await core.shop.act(b, x.action, x));
+      }
+    }
+    throw new Stop('찾을 수 없습니다.', 404);
+  }
+
+  async function handle(req, res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
+    if (https) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    const url = new URL(req.url, 'http://x');
+    try {
+      if (url.pathname === '/health') return json(res, { ok: true });
+      if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new Stop('찾을 수 없습니다.', 404);
+      if (url.pathname === '/pay/success' && toss) {
+        limit('p' + ipOf(req), 30, 600000);
+        const { paymentKey, orderId, amount } = Object.fromEntries(url.searchParams);
+        try {
+          if (!paymentKey || paymentKey.length > 200) throw new Stop('결제 정보를 읽지 못했습니다.');
+          const o = await core.confirmPayment(orderId, Number(amount), paymentKey, () => toss.approve(paymentKey, orderId, Number(amount)));
+          return go(res, `/#${o.token}`);
+        } catch (e) { return go(res, `/?pay=${encodeURIComponent(e.status ? e.message : '결제를 확인하지 못했습니다. 잠시 뒤 주문 상태를 봐 주세요.')}`); }
+      }
+      if (url.pathname === '/pay/fail') return go(res, `/?pay=${encodeURIComponent(String(url.searchParams.get('message') || '결제를 마치지 않았습니다.').slice(0, 200))}`);
+      const name = { '/': '/index.html', '/shop': '/shop.html' }[url.pathname] || decodeURIComponent(url.pathname), full = path.join(PUBLIC, path.normalize(name));
+      if (!full.startsWith(PUBLIC + path.sep) || !TYPES[path.extname(full)]) throw new Stop('찾을 수 없습니다.', 404);
+      const data = await readFile(full).catch(() => { throw new Stop('찾을 수 없습니다.', 404); });
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)], 'Cache-Control': name.startsWith('/vendor/') ? 'public, max-age=604800' : 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : data);
+    } catch (e) {
+      const status = e.status || (e instanceof URIError ? 400 : 500); if (status === 500) console.error(e);
+      if (res.headersSent) return res.end();
+      json(res, { error: status === 500 ? '처리하지 못했습니다. 잠시 뒤 다시 해 주세요.' : e.message }, status);
+    }
+  }
+  const server = http.createServer(handle);
+  const timers = [setInterval(core.tick, 60000), setInterval(() => { for (const set of [shops, ...guests.values()]) for (const r of set) r.write(': \n\n'); for (const [k, h] of hits) if (h.until < now()) hits.delete(k); }, 25000)];
+  for (const t of timers) t.unref();
+  return { server, core, store, close: () => { timers.forEach(clearInterval); server.closeAllConnections(); return new Promise(r => server.close(() => { db.close(); r(); })); } };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT) || 3000, app = createApp();
+  app.server.listen(port, () => console.log(`http://localhost:${port} (매장 화면은 /shop)${process.env.DEMO === '1' ? ', 체험용이라 실제 결제는 없습니다' : process.env.TOSS_SECRET_KEY ? '' : ', 결제 키가 없어 결제는 막혀 있습니다'}`));
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => app.close().then(() => process.exit(0)));
+}

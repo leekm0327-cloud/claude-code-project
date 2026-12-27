@@ -1,0 +1,22 @@
+// 실제 서버와 이야기하는 부분
+let skew = 0;
+const call = async (path, { body, token } = {}) => {
+  let r; try { r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { 'X-Order': token }) }, body: body && JSON.stringify(body) }); } catch { throw new Error('인터넷 연결을 확인하고 다시 해 주세요.'); }
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || '처리하지 못했습니다. 잠시 뒤 다시 해 주세요.'), { status: r.status }); return j;
+};
+const listen = (path, cb, again) => { const s = new EventSource('/api/' + path); let lost = false; s.onmessage = e => cb(JSON.parse(e.data)); s.onerror = () => { lost = true; }; s.onopen = () => { if (lost) { lost = false; again?.(); } }; return () => s.close(); };
+export const config = async () => { const c = await call('config'); skew = c.now - Date.now(); return c; };
+const now = () => Date.now() + skew;
+const script = src => new Promise((ok, no) => { if (window.TossPayments) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('결제창을 불러오지 못했습니다. 다시 눌러 주세요.')); document.head.append(s); });
+export const guestApi = cfg => ({
+  now, order: x => call('orders', { body: x }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
+  async pay(o, method) {
+    if (cfg.demo) return call('mine/demo-pay', { token: o.token, body: {} });
+    if (!cfg.clientKey) throw new Error('온라인 결제를 준비하고 있습니다. 아래 채팅으로 알려 주시면 안내해 드리겠습니다.');
+    await script('https://js.tosspayments.com/v2/standard');
+    const p = window.TossPayments(cfg.clientKey).payment({ customerKey: window.TossPayments.ANONYMOUS }), first = o.lines[0].label;
+    try { await p.requestPayment({ method, amount: { currency: 'KRW', value: o.total }, orderId: o.id, orderName: o.lines.length > 1 ? `${first} 외 ${o.lines.length - 1}가지` : first, customerName: o.name, successUrl: location.origin + '/pay/success', failUrl: location.origin + '/pay/fail' }); }
+    catch (e) { throw new Error(e.code === 'USER_CANCEL' ? '결제를 마치지 않았습니다. 다시 누르시면 이어집니다.' : e.message || '결제창을 열지 못했습니다.'); }
+  },
+});
+export const shopApi = { now, list: () => call('shop/orders'), login: password => call('shop/login', { body: { password } }), see: id => call('shop/orders/' + id, { body: { action: 'see' } }), say: (id, text) => call('shop/orders/' + id, { body: { action: 'say', text } }), act: (id, action, arg) => call('shop/orders/' + id, { body: { ...arg, action } }), watch: (cb, again) => listen('shop/live', cb, again) };

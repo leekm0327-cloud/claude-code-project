@@ -9,9 +9,9 @@
 | `group-order/print/` | 인포그래픽(A3), 전단(A5 앞뒤), 제안서(A4) PDF |
 | `group-order/src/build.py` | 네 장의 문구와 디자인. 글이나 숫자는 여기서 고칩니다 |
 | `group-order/src/pdf.js` | 화면을 PDF로 뽑고 넘친 글자가 있는지 확인합니다 |
-| `group-order/web/index.html` | 주문 페이지 시안. 브라우저로 열면 되고, 실제로 접수되지는 않습니다 |
-| `group-order/web/rules.js` | 마감, 바쁜 시간, 배달 기준 계산. 규정이 바뀌면 여기서 고칩니다 |
-| `group-order/web/rules.test.js` | 규정 시험. `group-order/web`에서 `node --test` |
+| `group-order/app/` | 주문, 결제, 채팅 시스템. 손님 화면은 `/`, 매장 화면은 `/shop` |
+| `group-order/later/` | 포장 방법을 정한 뒤 다시 쓸 3D 포장 그림. 지금은 쓰지 않습니다 |
+| `group-order/docs/` | 문의 글 초안 |
 | `group-order/assets/` | 로고. 작은 이미지를 따라 그린 것이라 인쇄 전에 원본으로 바꿔야 합니다 |
 
 PDF 다시 만들기 (Python 3, Node.js, Playwright, poppler 필요, 글꼴은 Google Fonts에서 받음):
@@ -26,3 +26,27 @@ cp Proposal.pdf ../print/니트커피_단체주문_제안서_A4.pdf
 ```
 
 아직 인쇄용 확정본이 아닙니다. 이른 시간 주문 마감(전날 17시)은 제안값이고, QR은 자리만 비워 두었습니다.
+
+## 주문 시스템 켜기
+
+Node 22.13 이상이면 됩니다. 따로 설치할 패키지는 없습니다.
+
+```
+cd group-order/app
+DEMO=1 SHOP_PASSWORD=열자_이상으로_정하기 node server.js   # 체험용, 실제 결제 없음
+node --test                                                # 시험
+sh demo/build.sh                                           # 서버 없이 보는 체험판
+```
+
+| 설정 | 뜻 |
+| --- | --- |
+| `SHOP_PASSWORD` | 매장 화면 비밀번호. 10자 이상, 꼭 필요합니다 |
+| `TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY` | 토스페이먼츠 API 개별 연동 키 한 쌍. 없으면 결제가 막힙니다 |
+| `PUBLIC_URL` | 실제 주소. 예: `https://order.example.com` |
+| `DB_FILE` | 주문이 쌓이는 파일. 지워지지 않는 디스크에 두어야 합니다 |
+| `TRUST_PROXY` | 앞에 프록시가 하나 있으면 `1` |
+
+키와 비밀번호는 저장소에 올리지 않고 서버 설정에만 넣습니다. 결제 알림은 토스페이먼츠 개발자센터에서 `/api/webhook` 주소로 등록합니다.
+규정은 `app/public/shared/rules.js`, 메뉴와 가격은 `app/public/shared/menu.js`에서 고칩니다.
+
+문을 열기 전에 필요한 것: 토스페이먼츠 계약, 개인정보 수집 안내와 보관 기간, 사업자 정보 표시, 문자나 알림톡 연결.

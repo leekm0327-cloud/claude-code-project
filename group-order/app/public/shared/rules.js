@@ -1,0 +1,72 @@
+// 니트커피 단체주문 규정. 숫자를 바꾸려면 RULES만 고치면 됩니다.
+// 날짜와 시간은 모두 한국 시간 기준입니다.
+export const RULES = {
+  hours: { weekday: ['07:00', '20:00'], holiday: ['09:00', '20:00'], sunday: ['09:00', '18:00'] }, // 토요일은 공휴일과 같음
+  peak: { weekday: ['12:00', '13:30'], weekend: ['14:00', '16:00'] },
+  peakCups: 30,          // 바쁜 시간에는 이 잔 수부터 받지 않음
+  bigCups: 50,           // 이 잔 수부터 전날 마감
+  leadHours: 3,          // 50잔 미만 음료: 받기 몇 시간 전까지
+  bigDeadline: '15:00',  // 전날
+  dessertDeadline: '12:00', // 전날
+  earlyDeadline: '17:00',   // 문 연 뒤 3시간 안에 받는 주문. 전날 (제안값)
+  openGapCups: 30, openGapMin: 30, // 30잔부터는 문 열고 30분 뒤부터 (제안값)
+  freeCancelHours: 2, freeCancelDessert: '15:00',
+  deliveryMin: 120000,
+  maxDays: 60,
+  reviewCups: 100,       // 이 잔 수를 넘으면 사람이 확인 (제안값)
+  hourCups: 60,          // 같은 한 시간에 이 잔 수를 넘으면 사람이 확인 (제안값)
+  noShowMin: 30,         // 음료를 기다리는 시간
+  fees: { late: 0.2, lastHour: 0.3, noShow: 0.4 }, // 취소 공제율 (제안값)
+  // 평일인 공휴일만. 임시공휴일은 정해지면 추가
+  holidays: ['2027-01-01', '2027-02-08', '2027-02-09', '2027-03-01', '2027-05-03', '2027-05-05', '2027-05-13', '2027-07-19',
+    '2027-08-16', '2027-09-14', '2027-09-15', '2027-09-16', '2027-10-04', '2027-10-11', '2027-12-27'],
+};
+const MIN = 60000, HOUR = 60 * MIN, DAY = 24 * HOUR;
+export const at = (d, t) => Date.parse(`${d}T${t}:00+09:00`);
+const kst = ms => new Date(ms + 9 * HOUR).toISOString();
+export const dateOf = ms => kst(ms).slice(0, 10);
+export const timeOf = ms => kst(ms).slice(11, 16);
+export const addDays = (d, n) => dateOf(at(d, '12:00') + n * DAY);
+const dow = d => new Date(`${d}T00:00:00Z`).getUTCDay();
+export const dayKind = d => dow(d) === 0 ? 'sunday' : dow(d) === 6 || RULES.holidays.includes(d) ? 'holiday' : 'weekday';
+export const hoursOf = d => RULES.hours[dayKind(d)];
+export const peakOf = d => dayKind(d) === 'weekday' ? RULES.peak.weekday : RULES.peak.weekend;
+export const slots = d => { const [o, c] = hoursOf(d), r = []; for (let t = at(d, o); t <= at(d, c); t += 30 * MIN) r.push(timeOf(t)); return r; };
+export const won = n => n.toLocaleString('ko-KR') + '원';
+export const say = ms => { const d = dateOf(ms), [h, m] = timeOf(ms).split(':').map(Number);
+  return `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[dow(d)]}) ${h === 12 ? '낮' : h < 12 ? '오전' : '오후'} ${h % 12 || 12}시${m ? ` ${m}분` : ''}`; };
+
+// lines: [{kind:'drink'|'dessert', price, qty}]
+export function check({ way, date, time, lines }, now) {
+  const sum = f => lines.reduce((a, l) => a + f(l), 0);
+  const total = sum(l => l.price * l.qty), cups = sum(l => l.kind === 'drink' ? l.qty : 0), dessert = sum(l => l.kind === 'dessert' ? l.qty : 0);
+  const out = { total, cups, dessert, problems: [], notices: [], deadline: null, freeCancel: null, short: 0 };
+  const no = (code, text, times) => out.problems.push({ code, text, times: times || [] });
+  if (!cups && !dessert) no('empty', '메뉴를 골라 주세요.');
+  if (way === 'delivery' && total < RULES.deliveryMin) { out.short = RULES.deliveryMin - total;
+    if (total) no('delivery', `배달은 ${won(RULES.deliveryMin)}부터 받습니다. ${won(out.short)} 더 담으시거나 픽업으로 바꿔 주세요.`); }
+  if (!date || !time) { no('when', '받으실 날짜와 시간을 골라 주세요.'); return out; }
+
+  const when = at(date, time), [open, close] = hoursOf(date), eve = addDays(date, -1);
+  if (when < at(date, open) || when > at(date, close)) { no('closed', `이날은 ${open}부터 ${close}까지 엽니다.`); return out; }
+  if (date > addDays(dateOf(now), RULES.maxDays)) no('far', `${RULES.maxDays}일 안의 날짜만 고르실 수 있습니다.`);
+
+  const limits = [];
+  if (dessert) limits.push(at(eve, RULES.dessertDeadline));
+  if (cups >= RULES.bigCups) limits.push(at(eve, RULES.bigDeadline));
+  if (when < at(date, open) + RULES.leadHours * HOUR) limits.push(at(eve, RULES.earlyDeadline));
+  limits.push(when - RULES.leadHours * HOUR);
+  out.deadline = Math.min(...limits);
+  out.freeCancel = dessert ? at(eve, RULES.freeCancelDessert) : when - RULES.freeCancelHours * HOUR;
+  if (now > out.deadline) no('late', `이 주문은 ${say(out.deadline)}까지 받았습니다. 더 뒤의 시간을 골라 주시거나 전화로 문의해 주세요.`);
+
+  const [ps, pe] = peakOf(date);
+  if (when >= at(date, ps) && when <= at(date, pe)) {
+    if (cups >= RULES.peakCups) no('peak', `${ps}~${pe}에는 ${RULES.peakCups}잔 이상 준비가 어렵습니다.`,
+      [timeOf(at(date, ps) - 30 * MIN), timeOf(at(date, pe) + 30 * MIN)]);
+    else out.notices.push('바쁜 시간이라 매장에서 시간을 조율해 연락드릴 수 있습니다.');
+  }
+  const ready = at(date, open) + RULES.openGapMin * MIN;
+  if (cups >= RULES.openGapCups && when < ready) no('opening', `${RULES.openGapCups}잔부터는 ${timeOf(ready)}부터 받으실 수 있습니다.`, [timeOf(ready)]);
+  return out;
+}

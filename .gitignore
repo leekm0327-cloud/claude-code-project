@@ -1,4 +1,5 @@
 group-order/build/
+group-order/app/data/
 node_modules/
 __pycache__/
 .env

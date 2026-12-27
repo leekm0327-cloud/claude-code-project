@@ -1,5 +1,7 @@
-// 실행: 이 폴더에서 node --test
-const test = require('node:test'), eq = require('node:assert').strict.equal, R = require('./rules.js');
+import test from 'node:test';
+import { strict as assert } from 'node:assert';
+import * as R from '../public/shared/rules.js';
+const eq = assert.equal;
 const D = (qty, price = 5000) => ({ kind: 'drink', price, qty }), F = qty => ({ kind: 'dessert', price: 3200, qty });
 const run = (date, time, lines, now, way = 'pickup') => R.check({ way, date, time, lines }, R.at(...now));
 const codes = r => r.problems.map(p => p.code).join();
