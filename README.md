@@ -9,6 +9,9 @@
 | `group-order/print/` | 인포그래픽(A3), 전단(A5 앞뒤), 제안서(A4) PDF |
 | `group-order/src/build.py` | 네 장의 문구와 디자인. 글이나 숫자는 여기서 고칩니다 |
 | `group-order/src/pdf.js` | 화면을 PDF로 뽑고 넘친 글자가 있는지 확인합니다 |
+| `group-order/web/index.html` | 주문 페이지 시안. 브라우저로 열면 되고, 실제로 접수되지는 않습니다 |
+| `group-order/web/rules.js` | 마감, 바쁜 시간, 배달 기준 계산. 규정이 바뀌면 여기서 고칩니다 |
+| `group-order/web/rules.test.js` | 규정 시험. `group-order/web`에서 `node --test` |
 | `group-order/assets/` | 로고. 작은 이미지를 따라 그린 것이라 인쇄 전에 원본으로 바꿔야 합니다 |
 
 PDF 다시 만들기 (Python 3, Node.js, Playwright, poppler 필요, 글꼴은 Google Fonts에서 받음):
