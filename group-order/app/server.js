@@ -102,6 +102,11 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (req.method === 'POST' && a === 'logout') { sessions.delete(cookie(req)); return json(res, { ok: true }); }
       if (req.method === 'GET' && a === 'orders') return json(res, core.shop.list());
       if (req.method === 'GET' && a === 'live') return stream(req, res, shops);
+      if (a === 'pos' && !b) { // 토스 포스 연결 확인과 시험 주문서
+        if (!pos) return json(res, { on: false });
+        if (req.method === 'POST') { limit('pos', 5, 600000); try { return json(res, await pos.sample(now())); } catch (e) { throw new Stop(e.message, 502); } }
+        try { return json(res, { on: true, ok: true, ...await pos.check() }); } catch (e) { return json(res, { on: true, ok: false, error: e.message }); }
+      }
       if (req.method === 'POST' && a === 'settings') { const x = await body(req), bad = settingsProblem(x); if (bad) throw new Stop(bad); settings = tidySettings(x); db.prepare('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body').run(JSON.stringify(settings)); return json(res, settings); }
       if (req.method === 'POST' && a === 'orders' && b) {
         const x = await body(req);

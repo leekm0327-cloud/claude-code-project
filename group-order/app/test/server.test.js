@@ -59,3 +59,5 @@ test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', as
   const r = (await x.f('/api/mine/review', { headers: h, body: rv })).j, code = r.review.coupon.code; a.match(code, /^[A-HJ-NP-Z2-9]{8}$/); a.equal((await x.f('/api/coupon', { body: { code } })).j.amount, 5000); a.equal((await x.f('/api/coupon', { body: { code: 'AAAAAAAA' } })).s, 404);
   const n = (await x.f('/api/orders', { body: { ...order, coupon: code } })).j; a.equal(n.total, o.total - 5000); a.equal((await x.f('/api/orders', { body: { ...order, coupon: code } })).s, 409);
 } finally { await x.end(); } });
+
+test('포스 확인은 매장만 볼 수 있고, 연결 전에는 그렇게 알린다', async () => { const x = await boot(); try { a.equal((await x.f('/api/shop/pos')).s, 401); const cookie = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0]; a.deepEqual((await x.f('/api/shop/pos', { headers: { cookie } })).j, { on: false }); } finally { await x.end(); } });

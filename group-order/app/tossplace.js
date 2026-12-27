@@ -1,15 +1,27 @@
 // 토스 포스에 주문을 넣고 주문서를 뽑습니다. (토스플레이스 Open API)
 // 메뉴는 포스에 등록된 상품과 묶지 않고 '임의 상품'으로 보냅니다.
+const HINT = {
+  401: '연결 키가 맞지 않습니다.',
+  403: '이 매장에서 앱이 켜져 있는지, 앱 권한에 주문·결제 쓰기가 있는지 확인해 주세요.',
+  404: '가맹점 ID나 주문을 찾지 못했습니다.',
+};
 export function createPlace({ accessKey, secretKey, merchantId, base = 'https://open-api.tossplace.com' }) {
   const root = `${base}/api-public/openapi/v1/merchants/${merchantId}`;
   async function call(method, path, body) {
     const r = await fetch(root + path, { method, signal: AbortSignal.timeout(15000), headers: { 'x-access-key': accessKey, 'x-secret-key': secretKey, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.resultType !== 'SUCCESS') throw Object.assign(new Error(j.error?.reason || `토스 포스 응답 ${r.status}`), { status: r.status });
+    if (!r.ok || j.resultType !== 'SUCCESS') throw Object.assign(new Error([HINT[r.status], j.error?.reason || `토스 포스 응답 ${r.status}`].filter(Boolean).join(' ')), { status: r.status });
     return j.success;
   }
   const byKey = id => call('GET', `/order/orders/by-order-key/${encodeURIComponent(id)}`);
   return {
+    async check() { const m = await call('GET', ''); return { name: m.displayName || m.name }; },
+    // 0원짜리 주문을 넣어 주문서를 한 장 뽑고 바로 취소합니다. 결제는 기록하지 않습니다.
+    async sample(now) {
+      const zero = { listPrice: 0, discountAmount: 0, serviceChargeAmount: 0, tipAmount: 0, taxAmount: 0, supplyAmount: 0, taxExemptAmount: 0, totalAmount: 0 };
+      const { id } = await call('POST', '/order/orders?printOrderSheet=true', { order: { orderKey: `CHECK-${now}`, orderNumber: '시험', openedAt: new Date(now).toISOString(), memo: '단체주문 연결 확인. 만들지 마세요.', lineItems: [{ diningOption: 'PICKUP', targetType: 'AD_HOC', quantity: 1, item: { title: '연결 확인', category: { title: '단체주문 시험' } }, itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: 0, isTaxFree: false, taxInclusive: true } }], chargePrice: zero }, payments: [] });
+      try { await call('POST', `/order/orders/${encodeURIComponent(id)}/cancel?printOrderSheet=false`, { cancelledReason: '연결 확인' }); return { cleared: true }; } catch { return { cleared: false }; }
+    },
     async send(o, now) {
       const net = o.payment.amount - o.payment.refunded, supplyAmount = Math.round(net / 1.1), taxAmount = net - supplyAmount;
       const money = { taxAmount, supplyAmount, taxExemptAmount: 0, tipAmount: 0 };
