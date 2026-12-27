@@ -66,6 +66,8 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     form.addEventListener('focusout', e => { if (e.target.id === 'g-phone') e.target.value = draft.phone = tel(draft.phone.replace(/\D/g, '')); if (e.target.dataset.k || e.target.id === 'g-people') setTimeout(update); });
     form.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'g-coupon') { e.preventDefault(); useCoupon(); } });
     form.onsubmit = submit;
+    // 맨 아래 주문 단추가 보이면 떠 있는 막대는 숨깁니다.
+    const dock = $$(root, '.dock'); new IntersectionObserver(([x]) => dock.classList.toggle('off', x.isIntersecting)).observe($$(root, '.bill .go'));
   }
   // 쿠폰
   function coupon(msg = '') {
