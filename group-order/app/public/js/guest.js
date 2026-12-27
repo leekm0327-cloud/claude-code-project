@@ -7,7 +7,7 @@ import { esc, node, $$, chat, keep, stars, hold as stash, tel } from './ui.js';
 
 const won = R.won, full = (d, t) => R.say(R.at(d, t));
 const clamp = v => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
-const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '매장에서 확인하고 있습니다.', pay: () => '결제하시면 주문이 확정됩니다.', paid: o => `${R.say(R.at(o.date, o.time)).replace(/(오전|오후|낮) /, '$1\u00a0')}에 뵙겠습니다.`, making: () => '지금 만들고 있습니다.', ready: o => o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : '준비되었습니다. 매장에서 받아 가세요.', out: () => '배달하러 가고 있습니다.', done: () => '맛있게 드세요.', cancelled: () => '취소된 주문입니다.', expired: () => '결제 시한이 지났습니다.', noshow: () => '찾아가지 않으신 주문입니다.' };
+const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '주문을 확인하고 있습니다.', pay: () => '주문이 확정되었습니다. 결제해 주세요.', paid: o => `${R.say(R.at(o.date, o.time)).replace(/(오전|오후|낮) /, '$1\u00a0')}에 뵙겠습니다.`, making: () => '지금 만들고 있습니다.', ready: o => o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : '준비되었습니다. 매장에서 받아 가세요.', out: () => '배달하러 가고 있습니다.', done: () => '맛있게 드세요.', cancelled: () => '취소된 주문입니다.', expired: () => '결제 시한이 지났습니다.', noshow: () => '찾아가지 않으신 주문입니다.' };
 
 
 export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '' } = {}) {
@@ -155,7 +155,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const off = cutOf(r.total); if (draft.cp) { q('[data-cut]').textContent = off ? `−${won(off)}` : ''; const n = q('[data-cpnote]'); n.hidden = !!off; n.textContent = `${won(draft.cp.min)}부터 쓰실 수 있는 ${won(draft.cp.amount)} 쿠폰이 있습니다.`; }
     for (const e of root.querySelectorAll('[data-total]')) e.textContent = won(r.total - off);
     const late = bad.some(x => x.code !== 'empty'); q('[data-dock]').classList.toggle('bad', late); q('[data-dock]').textContent = late ? '시간을 다시 골라 주세요' : r.short ? `배달까지 ${won(r.short)}` : full(draft.date, draft.time);
-    q('[data-due]').innerHTML = some && r.deadline ? `<dt>결제 마감</dt><dd>${R.say(r.deadline)}</dd><dt>전액 환불</dt><dd>${R.say(r.freeCancel)}까지</dd>` : '';
+    q('[data-due]').innerHTML = some && r.deadline ? `<dt>주문 마감</dt><dd>${R.say(r.deadline)}</dd><dt>전액 환불</dt><dd>${R.say(r.freeCancel)}까지</dd>` : '';
     const miss = missing(), err = q('[data-err]'), short = q('[data-short]'), n = miss.length;
     short.hidden = !(r.short && some); short.textContent = `배달은 12만원부터입니다. ${won(r.short)} 더 담으시거나 매장에서 받기로 바꿔 주세요.`;
     for (const p of root.querySelectorAll('.field>p[id^=e-],#e-receive')) { const k = p.id.slice(2); if (k === 'coupon') continue; const m = tried && miss.find(x => x[2] === k); p.hidden = !m; p.textContent = m ? m[1] : ''; q(`#g-${k}`)?.setAttribute('aria-invalid', String(!!m)); }
@@ -172,7 +172,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
 
   // 주문한 뒤
-  const STEPS = [['접수', ['review', 'pay']], ['확정', ['paid']], ['준비', ['making', 'ready']], ['배달', ['out']], ['전달', ['done']]];
+  const STEPS = [['접수', ['review']], ['확정', ['pay']], ['결제', ['paid']], ['준비', ['making', 'ready']], ['배달', ['out']], ['전달', ['done']]];
   function showOrder(msg = '') {
     root.innerHTML = `${bar}<div class="page after"><section class="hero"><h1 data-head tabindex="-1"></h1><p data-note hidden></p>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button></div><p class="bad" role="alert" data-err hidden></p></section><section data-rev hidden></section><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div>${FOOT}`; revKey = null;
     talk = chat($$(root, '[data-chat]'), { me: 'guest', send: async t => { hold(await api.ask(state.token, t)); talk.set(order.messages); } });
@@ -192,7 +192,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   });
   function paint(was) {
     const o = order, q = s => $$(root, s), live = ['review', 'pay', 'paid', 'making', 'ready', 'out', 'done'].includes(o.status), steps = STEPS.filter(s => s[0] !== '배달' || o.way === 'delivery'), at = steps.findIndex(s => s[1].includes(o.status)), facts = l => l.filter(Boolean).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
-    q('[data-note]').hidden = o.status !== 'review' && !o.checking; q('[data-note]').textContent = o.checking ? '다시 결제하지 마시고 잠시만 기다려 주세요. 매장에서 확인하고 이곳으로 알려 드리겠습니다.' : '확인이 끝나면 이 화면에 결제 버튼이 나타납니다. 같은 기기에서 나중에 다시 들어오셔도 됩니다.';
+    q('[data-note]').hidden = o.status !== 'review' && !o.checking; q('[data-note]').textContent = o.checking ? '다시 결제하지 마시고 잠시만 기다려 주세요. 매장에서 확인하고 이곳으로 알려 드리겠습니다.' : '매장에서 확정하면 이 화면에 결제 버튼이 나타납니다. 같은 기기에서 나중에 다시 들어오셔도 됩니다.';
     q('[data-head]').textContent = o.checking ? '결제 결과를 확인하고 있습니다.' : HEAD[o.status](o); q('.path').hidden = !live; q('.path').innerHTML = steps.map((s, i) => `<li class="${i <= at ? 'on' : ''} ${i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${s[0]}</li>`).join('');
     q('[data-pay]').hidden = o.status !== 'pay' || o.checking; const byBank = ['세금계산서', '현금영수증'].includes(o.proof), card = q('[data-pay-by=CARD]'), bank = q('[data-pay-by=TRANSFER]'); card.textContent = byBank ? '카드로 결제하기' : `${won(o.total)} 결제하기`; bank.textContent = byBank ? `계좌이체로 ${won(o.total)} 결제하기` : '계좌이체로 결제하기'; card.className = byBank ? 'alt' : 'go'; bank.className = byBank ? 'go' : 'alt'; bank.style.order = byBank ? -1 : 0; review();
     q('[data-when]').textContent = full(o.date, o.time); q('[data-where]').textContent = o.way === 'delivery' ? o.addr : '매장에서 받기'; q('[data-total]').textContent = won(o.total);

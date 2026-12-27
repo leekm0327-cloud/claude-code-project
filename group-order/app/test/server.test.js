@@ -28,15 +28,16 @@ async function boot(extra = {}) {
   const f = async (p, o = {}) => { const r = await fetch(base + p, { redirect: 'manual', ...o, body: o.body && JSON.stringify(o.body), method: o.body ? 'POST' : 'GET', headers: { ...(o.body && { 'content-type': 'application/json' }), ...o.headers } }); return { s: r.status, h: r.headers, j: await r.json().catch(() => null) }; };
   // 결제창을 열고, KCP가 하듯이 다른 사이트에서 폼으로 돌려보냅니다.
   const open = async (o, body = { method: 'CARD', phone: true }) => (await f('/api/mine/pay', { headers: { 'x-order': o.token }, body })).j;
+  const make = async () => { const o = (await f('/api/orders', { body: order })).j; await app.core.shop.act(o.id, 'approve'); return o; }; // 접수하고 매장이 확정까지
   const back = async (ref, x) => { const r = await fetch(`${base}/pay/back/${ref}`, { method: 'POST', redirect: 'manual', headers: { origin: 'https://testspay.kcp.co.kr', 'content-type': 'application/x-www-form-urlencoded' }, body: typeof x === 'string' ? x : new URLSearchParams({ res_cd: '0000', enc_data: 'e', enc_info: 'i', tran_cd: '00100000', ...x }) }); return decodeURIComponent(r.headers.get('location') || String(r.status)); };
   const shop = async () => { const h = { cookie: (await f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0] }; return (id, action, arg) => f(`/api/shop/orders/${id}`, { headers: h, body: { ...arg, action } }); };
-  return { f, open, back, shop, act, base, clock, calls, app, end: async () => { await app.close(); fake.closeAllConnections(); fake.close(); } };
+  return { f, make, open, back, shop, act, base, clock, calls, app, end: async () => { await app.close(); fake.closeAllConnections(); fake.close(); } };
 }
 const order = { way: 'pickup', date: '2027-01-13', time: '15:00', qty: { 'ame-ice-cotton': 20 }, name: '홍길동', phone: '01000000000', proof: '카드 영수증' };
 
 test('주문, 결제, 매장 처리, 환불까지', async () => {
   const x = await boot(); try {
-    const o = (await x.f('/api/orders', { body: order })).j; a.equal(o.status, 'pay');
+    const o = (await x.f('/api/orders', { body: order })).j; a.equal(o.status, 'review'); a.equal((await x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method: 'CARD' } })).s, 409); a.equal((await (await x.shop())(o.id, 'approve')).j.status, 'pay');
     const p = await x.open(o), ref = p.fields.ordr_idxx, t = x.calls.at(-1).b; a.match(ref, new RegExp(`^${o.id}-C[0-9a-f]{8}$`)); a.equal(p.url, 'https://pay.example/x');
     a.equal(t.good_mny, '100000'); a.equal(t.pay_method, 'CARD'); a.equal(t.reg_type, 'mobile'); a.equal(t.kcp_cert_info, '-----BEGIN CERTIFICATE-----TUlJQUJD-----END CERTIFICATE-----'); a.ok(t.ret_URL.endsWith('/pay/back/' + ref)); a.ok(signed(t, '100000', 'CARD', 'mobile', ref));
     let r = await x.back(ref, { enc_data: 'bad' }); a.match(r, /한도/); a.ok(!r.includes(o.token)); a.equal(x.app.store.get(o.id).hold, undefined);
@@ -50,23 +51,23 @@ test('주문, 결제, 매장 처리, 환불까지', async () => {
     const z = await x.f('/api/mine/cancel', { headers: { 'x-order': o.token }, body: {} }); a.equal(z.j.status, 'cancelled'); const c1 = x.calls.at(-1).b; a.equal(c1.mod_type, 'STSC'); a.equal(c1.tno, '25536002322422'); a.equal(c1.rem_mny, undefined); a.ok(signed(c1, c1.tno, 'STSC'));
   } finally { await x.end(); } });
 test('결제창에서 취소하거나 이상한 값이 오면 승인을 요청하지 않는다', async () => { const x = await boot(); try {
-  const o = (await x.f('/api/orders', { body: order })).j, ref = (await x.open(o)).fields.ordr_idxx, n = x.calls.length;
+  const o = await x.make(), ref = (await x.open(o)).fields.ordr_idxx, n = x.calls.length;
   a.match(await x.back(ref, { res_cd: '3001', res_msg: '사용자 결제 취소' }), /마치지 않았습니다/); a.match(await x.back(ref, 'res_cd=9999&res_msg=%C7%D1%B5%B5'), /한도/); // EUC-KR
   for (const [k, v] of [[ref, { enc_data: '' }], ['KN000000-ABCDEF-C00000000', {}], ['x', {}], [o.id, {}]]) a.match(await x.back(k, v), /읽지 못했습니다/); a.equal((await x.f('/pay/back/' + ref)).h.get('location'), '/');
   a.equal(x.calls.length, n); a.equal(x.app.store.get(o.id).status, 'pay'); a.equal((await x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method: 'COIN' } })).s, 502); a.equal((await x.f('/api/mine/pay', { headers: { 'x-order': o.token, origin: 'https://evil.example' }, body: { method: 'CARD' } })).s, 403);
   x.clock.t = o.deadline + 1; a.equal((await x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method: 'CARD' } })).s, 409); a.match(await x.back(ref, {}), /시한/); a.equal(x.calls.length, n);
 } finally { await x.end(); } });
 test('승인 답을 받지 못하면 두 번 결제하지 못하게 막고 매장이 정한다', async () => { const x = await boot(); try {
-  const act = await x.shop(), hold = async () => { x.act.pay = '<html>'; const o = (await x.f('/api/orders', { body: order })).j, ref = (await x.open(o)).fields.ordr_idxx; a.match(await x.back(ref, {}), /다시 결제하지 마시고/); x.act.pay = null; return { o, ref, h: { 'x-order': o.token } }; };
+  const act = await x.shop(), hold = async () => { x.act.pay = '<html>'; const o = await x.make(), ref = (await x.open(o)).fields.ordr_idxx; a.match(await x.back(ref, {}), /다시 결제하지 마시고/); x.act.pay = null; return { o, ref, h: { 'x-order': o.token } }; };
   const { o, ref, h } = await hold(), n = x.calls.length; const seen = (await x.f('/api/mine', { headers: h })).j; a.equal(seen.checking, true); a.equal(seen.hold, undefined);
   a.match(await x.back(ref, {}), /확인하고 있습니다/); a.equal((await x.f('/api/mine/pay', { headers: h, body: { method: 'CARD' } })).s, 409); a.equal((await x.f('/api/mine/cancel', { headers: h, body: {} })).s, 409); a.equal((await act(o.id, 'decline')).s, 409); a.equal(x.calls.length, n);
   x.clock.t = o.deadline + 1; x.app.core.tick(); a.equal(x.app.store.get(o.id).status, 'pay'); x.clock.t = at('2027-01-13', '08:00');
   a.equal((await act(o.id, 'paidyes', { key: '123' })).s, 400); const done = (await act(o.id, 'paidyes', { key: '2553 6002 3224 22' })).j; a.equal(done.status, 'paid'); a.equal(done.payment.key, '25536002322422'); a.equal(done.payment.method, '카드'); a.equal(done.hold, undefined); a.equal((await act(o.id, 'paidno')).s, 409);
   const z = await hold(); a.equal((await act(z.o.id, 'paidno')).j.status, 'pay'); a.equal(await x.back((await x.open(z.o)).fields.ordr_idxx, {}), `/#${z.o.token}`);
-  x.act.pay = { res_cd: '0000', tno: '1', amount: '1' }; const w = (await x.f('/api/orders', { body: order })).j; a.match(await x.back((await x.open(w)).fields.ordr_idxx, {}), /다시 결제하지 마시고/);
+  x.act.pay = { res_cd: '0000', tno: '1', amount: '1' }; const w = await x.make(); a.match(await x.back((await x.open(w)).fields.ordr_idxx, {}), /다시 결제하지 마시고/);
 } finally { await x.end(); } });
 test('환불이 거절되면 금액을 남겨 두고 매장이 마친다', async () => { const x = await boot(); try {
-  const act = await x.shop(), pay = async () => { const o = (await x.f('/api/orders', { body: order })).j; await x.back((await x.open(o, { method: 'TRANSFER' })).fields.ordr_idxx, {}); return { ...o, h: { 'x-order': o.token } }; };
+  const act = await x.shop(), pay = async () => { const o = await x.make(); await x.back((await x.open(o, { method: 'TRANSFER' })).fields.ordr_idxx, {}); return { ...o, h: { 'x-order': o.token } }; };
   const o = await pay(); a.equal(x.calls.at(-1).b.pay_type, 'PABK'); x.clock.t = at('2027-01-13', '13:30'); x.act.cancel = { res_cd: '8133', res_msg: '취소 기한이 지났습니다.' };
   const no = await x.f('/api/mine/cancel', { headers: o.h, body: {} }); a.equal(no.s, 502); a.match(no.j.error, /매장에서 확인/); const c = x.calls.at(-1).b; a.deepEqual([c.mod_type, c.mod_mny, c.rem_mny], ['STPC', '80000', '100000']);
   const s = x.app.store.get(o.id); a.equal(s.status, 'paid'); a.equal(s.owed.amount, 80000); a.match(s.owed.error, /기한/); a.equal((await x.f('/api/mine', { headers: o.h })).j.owed, undefined); const n = x.calls.length;
@@ -90,7 +91,7 @@ test('설정이 위험하면 켜지지 않는다', () => { for (const e of [{}, 
 
 test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', async () => { const x = await boot(); try {
   const o = (await x.f('/api/orders', { body: order })).j, h = { 'x-order': o.token }, rv = { stars: 5, text: '시간 맞춰 잘 받았습니다.' }; a.equal((await x.f('/api/mine/review', { headers: h, body: rv })).s, 409);
-  await x.app.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' })); for (const k of ['make', 'ready', 'done']) await x.app.core.shop.act(o.id, k);
+  await x.app.core.shop.act(o.id, 'approve'); await x.app.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' })); for (const k of ['make', 'ready', 'done']) await x.app.core.shop.act(o.id, k);
   const r = (await x.f('/api/mine/review', { headers: h, body: rv })).j, code = r.review.coupon.code; a.match(code, /^[A-HJ-NP-Z2-9]{8}$/); a.equal((await x.f('/api/coupon', { body: { code } })).j.amount, 5000); a.equal((await x.f('/api/coupon', { body: { code: 'AAAAAAAA' } })).s, 404);
   const n = (await x.f('/api/orders', { body: { ...order, coupon: code } })).j; a.equal(n.total, o.total - 5000); a.equal((await x.f('/api/orders', { body: { ...order, coupon: code } })).s, 409);
 } finally { await x.end(); } });

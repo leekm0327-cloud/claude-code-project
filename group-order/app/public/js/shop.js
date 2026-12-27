@@ -15,7 +15,7 @@ export const slip = o => `<div class="slip"><h3>${R.say(when(o)).replace(') ', '
 
 export function mountShop(root, api, { state = {}, print = null } = {}) {
   let orders = new Map(), talk = null, seenPaid = null, form = '';
-  root.innerHTML = `<div class="shop"><nav class="list" aria-label="주문 목록"><header>${logoSvg('mark')}<span class="sub" data-day></span><span class="tools"><button class="link" data-revs>후기</button><button class="link" data-set>설정</button></span></header><div data-rows></div>${print ? '<label class="set"><input type="checkbox" data-auto>확정되면 주문서 자동 출력</label>' : ''}</nav><main class="det"></main></div>`;
+  root.innerHTML = `<div class="shop"><nav class="list" aria-label="주문 목록"><header>${logoSvg('mark')}<span class="sub" data-day></span><span class="tools"><button class="link" data-revs>후기</button><button class="link" data-set>설정</button></span></header><div data-rows></div>${print ? '<label class="set"><input type="checkbox" data-auto>결제되면 주문서 자동 출력</label>' : ''}</nav><main class="det"></main></div>`;
   const shell = $$(root, '.shop'), det = $$(root, '.det'), cur = () => orders.get(state.id), auto = $$(root, '[data-auto]');
   if (auto) { try { auto.checked = localStorage.getItem('auto') === '1'; } catch {} auto.onchange = () => { try { localStorage.setItem('auto', auto.checked ? '1' : '0'); } catch {} }; }
 
@@ -28,7 +28,7 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
     if (had) $$(root, `.row[data-id="${had}"]`)?.focus({ preventScroll: true });
     const n = all.reduce((a, o) => a + unread(o) + (o.status === 'review' || !!money(o, api.now())), 0); if (api.title !== false) document.title = n ? `(${n}) 니트커피 주문` : '니트커피 주문';
   }
-  const NEXT = { review: [['approve', '받겠다고 답하기'], ['time', '시간 바꾸기'], ['decline', '어렵다고 답하기']], pay: [['time', '시간 바꾸기'], ['decline', '주문 닫기']], paid: [['make', '만들기 시작'], ['time', '시간 바꾸기'], ['refund', '환불하기']], making: [['ready', '포장 완료'], ['refund', '환불하기']], ready: [['done', '전달 완료'], ['noshow', '안 찾아가심'], ['refund', '환불하기']], out: [['done', '전달 완료'], ['refund', '환불하기']], done: [['refund', '환불하기']] };
+  const NEXT = { review: [['approve', '주문 확정하기'], ['time', '시간 바꾸기'], ['decline', '어렵다고 답하기']], pay: [['time', '시간 바꾸기'], ['decline', '주문 닫기']], paid: [['make', '만들기 시작'], ['time', '시간 바꾸기'], ['refund', '환불하기']], making: [['ready', '포장 완료'], ['refund', '환불하기']], ready: [['done', '전달 완료'], ['noshow', '안 찾아가심'], ['refund', '환불하기']], out: [['done', '전달 완료'], ['refund', '환불하기']], done: [['refund', '환불하기']] };
   function acts(o) {
     const due = o.owed ? [['regive', '다시 환불하기'], ['gaveback', '직접 환불함']] : o.hold ? [['paidyes', '결제되었습니다'], ['paidno', '결제되지 않았습니다']] : null; if (due) return due.map(([k, t]) => `<button class="alt" data-act="${k}">${t}</button>`).join('');
     let a = [...(NEXT[o.status] || [])]; if (o.status === 'ready' && o.way === 'delivery') a = [['out', '배달 출발'], ['refund', '환불하기']];
@@ -41,10 +41,10 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
     return `<span class="hm"><span class="field"><label for="s-h">시</label><select id="s-h">${hs.map(x => opt(x[0], R.say(R.at(date, x[0] + ':00')).replace(/^.*?\) /, ''), x[0] === h)).join('')}</select></span><span class="field"><label for="s-m">분</label><select id="s-m">${l.map(x => opt(x.slice(3), x.slice(3) + '분', x === t)).join('')}</select></span></span><input type="hidden" id="s-time" name="time" value="${t}">`;
   }
   const FORMS = {
-    paidyes: () => '<div class="field"><label for="s-key">KCP 거래번호 14자리</label><input id="s-key" name="key" inputmode="numeric" autocomplete="off" maxlength="20" required></div><button class="go">결제 확인하고 주문 확정하기</button>',
+    paidyes: () => '<div class="field"><label for="s-key">KCP 거래번호 14자리</label><input id="s-key" name="key" inputmode="numeric" autocomplete="off" maxlength="20" required></div><button class="go">결제 확인하기</button>',
     paidno: () => '<p style="flex:1 1 100%">KCP 파트너관리자에 이 주문의 승인이 없을 때만 누르세요. 손님이 다시 결제할 수 있게 됩니다.</p><button class="go">결제되지 않았다고 알리기</button>',
     gaveback: o => `<p style="flex:1 1 100%">${won(o.owed.amount)}을 KCP 파트너관리자나 계좌로 이미 돌려드렸을 때만 누르세요. 여기서는 돈이 나가지 않습니다.</p><button class="go">환불했다고 기록하기</button>`,
-    time: o => { const t = R.dateOf(api.now()), ds = Array.from({ length: 31 }, (_, i) => R.addDays(t, i)).filter(d => R.slots(d).length); return `<div class="field"><label for="s-date">날짜</label><select id="s-date" name="date">${ds.map(d => `<option value="${d}" ${d === o.date ? 'selected' : ''}>${R.say(R.at(d, '00:00')).replace(/\).*/, ')')}</option>`).join('')}</select></div><div class="field" data-hm>${hm(o.date, o.time)}</div><button class="go">${o.status === 'review' ? '이 시간으로 받겠다고 답하기' : '이 시간으로 바꾸기'}</button>`; },
+    time: o => { const t = R.dateOf(api.now()), ds = Array.from({ length: 31 }, (_, i) => R.addDays(t, i)).filter(d => R.slots(d).length); return `<div class="field"><label for="s-date">날짜</label><select id="s-date" name="date">${ds.map(d => `<option value="${d}" ${d === o.date ? 'selected' : ''}>${R.say(R.at(d, '00:00')).replace(/\).*/, ')')}</option>`).join('')}</select></div><div class="field" data-hm>${hm(o.date, o.time)}</div><button class="go">${o.status === 'review' ? '이 시간으로 확정하기' : '이 시간으로 바꾸기'}</button>`; },
     make: o => `<p style="flex:1 1 100%">${R.say(when(o)).replace(/\).*/, ')')} 주문입니다. 지금 시작할까요?</p><button class="go">지금 시작하기</button>`,
     decline: o => `<div class="field"><label for="s-reason">손님께 드릴 말씀</label><input id="s-reason" name="reason" maxlength="200" value="${o.status === 'review' ? '그 시간에는 주문이 몰려 있습니다.' : ''}"></div><button class="go">답하고 주문 닫기</button>`,
     refund: o => `<div class="field"><label for="s-amount">금액 (최대 ${won(o.payment.amount - o.payment.refunded)})</label><input id="s-amount" name="amount" inputmode="numeric" autocomplete="off" placeholder="예: 5,000" required></div><div class="field"><label for="s-reason">손님께 보일 이유</label><input id="s-reason" name="reason" maxlength="200" required placeholder="예: 라떼 한 잔이 빠졌습니다."></div><button class="go" data-refund>환불하기</button>`,
@@ -65,7 +65,7 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
       }
     if ((unread(o) || fresh1(o)) && root.offsetParent !== null && !document.hidden) api.see(o.id).then(take, () => {});
     const q = s => $$(det, s), has = !!o.lines;
-    q('[data-h]').textContent = has ? `${R.say(when(o))} ${o.way === 'delivery' ? '배달' : '픽업'}` : '주문 전 문의'; q('[data-s]').textContent = [has && `${o.name} ${tel(o.phone)}`, STATUS[o.status], o.status === 'review' && `확인할 것: ${o.why.join(', ')}`, o.status === 'paid' && `${R.timeOf(startAt(o))}에 만들기 시작하면 맞습니다`, o.biz && `사업자번호 ${o.biz.no}, ${o.biz.email}`, o.payment?.refunded && `환불 ${won(o.payment.refunded)}`].filter(Boolean).join('. ');
+    q('[data-h]').textContent = has ? `${R.say(when(o))} ${o.way === 'delivery' ? '배달' : '픽업'}` : '주문 전 문의'; q('[data-s]').textContent = [has && `${o.name} ${tel(o.phone)}`, STATUS[o.status], o.status === 'review' && o.why.length && `확인할 것: ${o.why.join(', ')}`, o.status === 'paid' && `${R.timeOf(startAt(o))}에 만들기 시작하면 맞습니다`, o.biz && `사업자번호 ${o.biz.no}, ${o.biz.email}`, o.payment?.refunded && `환불 ${won(o.payment.refunded)}`].filter(Boolean).join('. ');
     q('[data-due]').hidden = !(o.owed || o.hold); q('[data-due]').textContent = o.owed ? `${won(o.owed.amount)}을 아직 돌려드리지 못했습니다. ${o.owed.error} 계좌이체는 결제한 날이 지나면 바로 취소되지 않을 수 있습니다.` : o.hold ? `결제 승인 결과를 받지 못했습니다. KCP 파트너관리자에서 주문번호 ${o.hold.ref}를 찾아 결제가 되었는지 골라 주세요.` : '';
     const want = acts(o); if (q('[data-acts]').dataset.was !== want) { q('[data-acts]').innerHTML = want; q('[data-acts]').dataset.was = want; } // 누르는 중에 다시 그리지 않도록
      q('[data-pos]').textContent = posText(o); q('[data-posgo]').hidden = !(api.pos && o.payment && LIVE.includes(o.status) && !o.pos?.id); q('[data-paper]').hidden = !has; talk.set(o.messages);

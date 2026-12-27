@@ -11,22 +11,26 @@ function setup(clock = at(WED, '08:00'), more = {}) {
   const pay = { refund: async (o, amount) => { await 0; if (env.fail) throw new Error('은행 오류'); refunds.push(amount); } };
   const core = createCore({ ...more, store, pay, now: () => env.t, newId: () => `id${++n}`, newToken: () => `tok${n}`, newCode: () => `CODE${++n}` });
   const input = (x = {}) => ({ way: 'pickup', date: WED, time: '15:00', qty: { 'ame-ice-cotton': 20 }, name: '홍길동', phone: '010-0000-0000', proof: '카드 영수증', ...x });
-  const paid = async x => { const o = core.guest.order(input(x)); return core.confirmPayment(o.id, o.total, 'k' + o.id, async () => ({ method: '카드' })); };
-  return { core, env, refunds, input, paid, store };
+  const ok = async x => core.shop.act(core.guest.order(input(x)).id, 'approve'); // 접수하고 매장이 확정까지
+  const paid = async x => { const o = await ok(x); return core.confirmPayment(o.id, o.total, 'k' + o.id, async () => ({ method: '카드' })); };
+  return { core, env, refunds, input, ok, paid, store };
 }
 const rej = (p, re) => a.rejects(async () => p(), re);
 
-test('평범한 픽업은 바로 결제로 간다', () => { const { core, input } = setup(); const o = core.guest.order(input()); a.equal(o.status, 'pay'); a.equal(o.total, 100000); });
+test('작은 픽업도 매장이 확정한 뒤에만 결제할 수 있다', async () => { const { core, input } = setup(); const o = core.guest.order(input()); a.equal(o.status, 'review'); a.deepEqual(o.why, []); a.equal(o.total, 100000); a.throws(() => core.guest.toPay(o.token), /주문 확인 중/); let c = 0; await rej(() => core.confirmPayment(o.id, o.total, 'k', async () => { c++; }), /주문 확인 중/); a.equal(c, 0);
+  const p = await core.shop.act(o.id, 'approve'); a.equal(p.status, 'pay'); a.match(p.messages.at(-1).text, /확정되었습니다.*결제해 주세요/); a.equal(core.guest.toPay(o.token).id, o.id); });
+test('늦게 확정해도 결제할 시간을 한 시간 드리고, 받기 한 시간 전은 넘기지 않는다', async () => { const s = setup(); for (const [t, d] of [['08:00', '12:00'], ['11:50', '12:50'], ['13:30', '14:00']]) { s.env.t = at(WED, '08:00'); const o = s.core.guest.order(s.input()); s.env.t = at(WED, t); a.equal((await s.core.shop.act(o.id, 'approve')).deadline, at(WED, d)); } });
+test('매장이 확인하지 못한 주문은 받기 한 시간 전에 닫는다', () => { const s = setup(), o = s.core.guest.order(s.input()); s.env.t = at(WED, '14:00'); s.core.tick(); a.equal(s.store.get(o.id).status, 'review'); s.env.t++; s.core.tick(); a.equal(s.store.get(o.id).status, 'cancelled'); a.match(s.store.get(o.id).messages.at(-1).text, /전화해/); });
 test('손님이 보낸 가격은 쓰지 않는다', () => { const { core, input } = setup(); a.equal(core.guest.order(input({ total: 1, lines: [{ price: 1, qty: 1 }], qty: { 'ame-ice-cotton': 20, 'x': 5, 'lat-hot-cotton': -3 } })).total, 100000); });
 test('배달, 바쁜 시간, 100잔 초과, 같은 시간 몰림은 사람이 확인', () => {
   const { core, input } = setup(at(TUE, '09:00')); const why = x => core.guest.order(input(x)).why.join();
   a.match(why({ way: 'delivery', addr: '서울스퀘어', qty: { 'ame-ice-cotton': 24 } }), /배달/); a.match(why({ time: '12:30', qty: { 'ame-ice-cotton': 5 } }), /바쁜/);
   a.match(why({ time: '17:00', qty: { 'ame-ice-cotton': 101 } }), /100잔/); core.guest.order(input({ time: '10:00', qty: { 'ame-ice-cotton': 40 } })); a.match(why({ time: '10:30', qty: { 'ame-ice-cotton': 21 } }), /같은 시간/); });
 test('잘못된 입력은 거절', () => { const { core, input } = setup(); for (const x of [{ name: '' }, { phone: '12' }, { date: 'x' }, { time: '15:05' }, { qty: {} }, { way: 'drone' }, { proof: '세금계산서', bizNo: '1' }, { memo: 'ㄱ'.repeat(301) }]) a.throws(() => core.guest.order(input(x))); });
-test('금액이 다르면 승인 요청도 하지 않는다', async () => { const { core, input } = setup(); const o = core.guest.order(input()); let called = 0; await rej(() => core.confirmPayment(o.id, 100, 'k', async () => { called++; }), /금액/); a.equal(called, 0); });
-test('시한이 지나면 승인하지 않는다', async () => { const { core, input, env } = setup(); const o = core.guest.order(input()); env.t = at(WED, '12:01'); await rej(() => core.confirmPayment(o.id, o.total, 'k', async () => ({})), /시한/); });
-test('같은 결제가 두 번 와도 한 번만 승인', async () => { const { core, input } = setup(); const o = core.guest.order(input()); let c = 0; const f = () => core.confirmPayment(o.id, o.total, 'k', async () => { c++; await new Promise(r => setTimeout(r, 5)); return { method: '카드' }; }); await Promise.all([f(), f()]); a.equal(c, 1); });
-test('승인이 실패하면 확정되지 않는다', async () => { const { core, input, store } = setup(); const o = core.guest.order(input()); await rej(() => core.confirmPayment(o.id, o.total, 'k', async () => { throw new Error('한도 초과'); }), /한도/); a.equal(store.get(o.id).status, 'pay'); });
+test('금액이 다르면 승인 요청도 하지 않는다', async () => { const { core, ok } = setup(); const o = await ok(); let called = 0; await rej(() => core.confirmPayment(o.id, 100, 'k', async () => { called++; }), /금액/); a.equal(called, 0); });
+test('시한이 지나면 승인하지 않는다', async () => { const { core, ok, env } = setup(); const o = await ok(); env.t = at(WED, '12:01'); await rej(() => core.confirmPayment(o.id, o.total, 'k', async () => ({})), /시한/); });
+test('같은 결제가 두 번 와도 한 번만 승인', async () => { const { core, ok } = setup(); const o = await ok(); let c = 0; const f = () => core.confirmPayment(o.id, o.total, 'k', async () => { c++; await new Promise(r => setTimeout(r, 5)); return { method: '카드' }; }); await Promise.all([f(), f()]); a.equal(c, 1); });
+test('승인이 실패하면 확정되지 않는다', async () => { const { core, ok, store } = setup(); const o = await ok(); await rej(() => core.confirmPayment(o.id, o.total, 'k', async () => { throw new Error('한도 초과'); }), /한도/); a.equal(store.get(o.id).status, 'pay'); });
 for (const [name, time, qty, refund] of [['2시간 전 정각은 전액', '13:00', { 'ame-ice-cotton': 20 }, 100000], ['그 뒤는 20%', '13:01', { 'ame-ice-cotton': 20 }, 80000], ['1시간 전 정각까지 20%', '14:00', { 'ame-ice-cotton': 20 }, 80000], ['1시간 안은 30%', '14:01', { 'ame-ice-cotton': 20 }, 70000]])
   test(`음료 취소: ${name}`, async () => { const s = setup(); const o = await s.paid({ qty }); s.env.t = at(WED, time); await s.core.guest.cancel(o.token); a.deepEqual(s.refunds, [refund]); });
 test('디저트 취소: 전날 15시까지 전액, 뒤로는 20%', async () => { for (const [t, r] of [['15:00', 64000 - 0], ['15:01', 51200]]) { const s = setup(at(TUE, '09:00')); const o = await s.paid({ qty: { fpl: 20 } }); s.env.t = at(TUE, t); await s.core.guest.cancel(o.token); a.deepEqual(s.refunds, [r]); } });
@@ -36,9 +40,9 @@ test('일부 환불 뒤 취소해도 낸 돈보다 많이 돌려주지 않는다
 test('노쇼: 음료는 30분 뒤, 디저트는 영업이 끝난 뒤, 40%', async () => {
   let s = setup(); let o = await s.paid(); await s.core.shop.act(o.id, 'ready'); s.env.t = at(WED, '15:29'); await rej(() => s.core.shop.act(o.id, 'noshow'), /기다려/); s.env.t = at(WED, '15:30'); await s.core.shop.act(o.id, 'noshow'); a.deepEqual(s.refunds, [60000]);
   s = setup(at(TUE, '09:00')); o = await s.paid({ qty: { fpl: 10 } }); await s.core.shop.act(o.id, 'ready'); s.env.t = at(WED, '19:59'); await rej(() => s.core.shop.act(o.id, 'noshow')); s.env.t = at(WED, '20:00'); await s.core.shop.act(o.id, 'noshow'); a.deepEqual(s.refunds, [19200]); });
-test('순서를 건너뛸 수 없다', async () => { const s = setup(); const o = s.core.guest.order(s.input()); await rej(() => s.core.shop.act(o.id, 'make'), /결제 대기/); await rej(() => s.core.shop.act(o.id, 'done')); });
+test('순서를 건너뛸 수 없다', async () => { const s = setup(); const o = await s.ok(); await rej(() => s.core.shop.act(o.id, 'make'), /결제 대기/); await rej(() => s.core.shop.act(o.id, 'done')); });
 test('배달 전체 흐름', async () => { const s = setup(); const o = s.core.guest.order(s.input({ way: 'delivery', addr: '서울스퀘어 3층', qty: { 'ame-ice-cotton': 30 } })); a.equal(o.status, 'review'); await s.core.shop.act(o.id, 'approve'); await s.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' })); for (const x of ['make', 'ready', 'out', 'done']) await s.core.shop.act(o.id, x); a.equal(s.store.get(o.id).status, 'done'); });
-test('시한이 지난 주문은 자동으로 정리, 늦은 손님은 한 번만 알림', async () => { const s = setup(); const o = s.core.guest.order(s.input()), p = await s.paid({ time: '16:00' }); s.env.t = at(WED, '12:01'); s.core.tick(); a.equal(s.store.get(o.id).status, 'expired'); await s.core.shop.act(p.id, 'ready'); s.env.t = at(WED, '16:10'); s.core.tick(); s.core.tick(); a.equal(s.store.get(p.id).messages.filter(m => /보관합니다/.test(m.text)).length, 1); });
+test('시한이 지난 주문은 자동으로 정리, 늦은 손님은 한 번만 알림', async () => { const s = setup(); const o = await s.ok(), p = await s.paid({ time: '16:00' }); s.env.t = at(WED, '12:01'); s.core.tick(); a.equal(s.store.get(o.id).status, 'expired'); await s.core.shop.act(p.id, 'ready'); s.env.t = at(WED, '16:10'); s.core.tick(); s.core.tick(); a.equal(s.store.get(p.id).messages.filter(m => /보관합니다/.test(m.text)).length, 1); });
 test('문의가 주문으로 이어져도 대화가 남는다', () => { const s = setup(); const q = s.core.guest.ask(null, '배달되나요?'); a.equal(q.messages[1].text, FAQ['배달되나요?']); const o = s.core.guest.order(s.input({ token: q.token })); a.equal(o.id, q.id); a.equal(o.messages.length, 3); });
 test('손님에게 결제 키와 내부 메모를 보내지 않는다', async () => { const s = setup(); const g = s.core.forGuest(await s.paid()); a.equal(g.payment.key, undefined); a.equal(g.why, undefined); });
 
@@ -66,7 +70,7 @@ test('후기: 전달을 마친 주문에 한 번만, 별점이 낮아도 같은 
 test('쿠폰: 최소 금액을 넘으면 깎고, 두 번은 못 쓴다', async () => {
   const s = setup(), o = await done(s), code = s.core.guest.review(o.token, good).review.coupon.code; a.throws(() => s.core.guest.order(s.input({ coupon: code, qty: { 'ame-ice-cotton': 9 } })), /50,000원부터/); a.throws(() => s.core.guest.order(s.input({ coupon: 'NOPE' })), /번호/);
   const n = s.core.guest.order(s.input({ coupon: ` ${code.toLowerCase()} ` })); a.equal(n.subtotal, 100000); a.equal(n.total, 95000); a.throws(() => s.core.guest.order(s.input({ coupon: code })), /이미/);
-  await s.core.confirmPayment(n.id, 95000, 'k2', async () => ({ method: '카드' })); await s.core.guest.cancel(n.token); a.equal(s.refunds.at(-1), 95000); a.equal(s.core.guest.coupon(code).amount, 5000); });
+  await s.core.shop.act(n.id, 'approve'); await s.core.confirmPayment(n.id, 95000, 'k2', async () => ({ method: '카드' })); await s.core.guest.cancel(n.token); a.equal(s.refunds.at(-1), 95000); a.equal(s.core.guest.coupon(code).amount, 5000); });
 test('쿠폰: 공제하고 취소했거나 기한이 지나면 못 쓴다', async () => {
   const s = setup(), o = await done(s), code = s.core.guest.review(o.token, good).review.coupon.code, n = await s.paid({ coupon: code }); s.env.t = at(WED, '13:30'); await s.core.guest.cancel(n.token); a.throws(() => s.core.guest.coupon(code), /이미/);
   const z = setup(), p = await done(z), c = z.core.guest.review(p.token, good).review.coupon; z.env.t = c.until + 1; a.throws(() => z.core.guest.coupon(c.code), /까지/); });

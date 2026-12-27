@@ -4,7 +4,7 @@ import { RULES, phoneOk, check, at, addDays, hoursOf, peakOf, slots, say, won, d
 import { toLines, tidySettings } from './menu.js';
 
 export const STATUS = {
-  inquiry: '문의', review: '매장 확인 중', pay: '결제 대기', paid: '주문 확정', making: '만드는 중', ready: '준비 완료',
+  inquiry: '문의', review: '주문 확인 중', pay: '확정, 결제 대기', paid: '결제 완료', making: '만드는 중', ready: '준비 완료',
   out: '배달 출발', done: '전달 완료', cancelled: '취소됨', expired: '결제 시한 지남', noshow: '찾아가지 않음',
 };
 export const PROOFS = ['카드 영수증', '현금영수증', '세금계산서', '필요 없음'];
@@ -40,9 +40,9 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
 
   function sameHour(date, time, except) {
     const t = at(date, time);
-    return store.all().filter(o => o.id !== except && ['pay', ...LIVE].includes(o.status) && o.date === date && Math.abs(when(o) - t) < HOUR).reduce((a, o) => a + o.cups, 0);
+    return store.all().filter(o => o.id !== except && ['review', 'pay', ...LIVE].includes(o.status) && o.date === date && Math.abs(when(o) - t) < HOUR).reduce((a, o) => a + o.cups, 0);
   }
-  // 사람이 봐야 하는 이유. 비어 있으면 바로 결제로 넘어갑니다.
+  // 순서는 접수, 매장 확인, 확정, 결제입니다. 아래는 매장이 확인할 때 눈여겨볼 점입니다.
   function reasons(o) {
     const r = [], [ps, pe] = peakOf(o.date), t = when(o);
     if (o.way === 'delivery') r.push('배달할 곳 확인');
@@ -51,7 +51,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     if (o.cups && o.cups + sameHour(o.date, o.time, o.id) > RULES.hourCups) r.push(`같은 시간 주문이 합해서 ${RULES.hourCups}잔 넘음`);
     return r;
   }
-  const askPay = o => { o.status = 'pay'; tell(o, `${say(when(o))}에 준비할 수 있습니다. ${say(o.deadline)}까지 결제하시면 확정됩니다. 총 ${won(o.total)}입니다.`); };
+  const askPay = o => { o.status = 'pay'; tell(o, `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}을 ${say(o.deadline)}까지 결제해 주세요.`); };
 
   // 지금 취소하면 돌려받는 금액
   function quote(o, t = now()) {
@@ -112,7 +112,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
       Object.assign(o, data, { orderedAt: now() });
       if (o.coupon) { const { from, c } = coupon(o.coupon.code); c.usedBy = o.id; store.save(from); }
       o.why = reasons(o);
-      if (o.why.length) { o.status = 'review'; tell(o, `신청을 받았습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}. 매장에서 확인하고 이곳으로 답을 드리겠습니다.`); } else askPay(o);
+      o.status = 'review'; tell(o, `주문을 받았습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}. 매장에서 확인하고 확정되면 이곳으로 알려 드리겠습니다. 결제는 그 뒤에 하시면 됩니다.`);
       return o;
     },
     ask(token, t) {
@@ -160,7 +160,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
   const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); return o; };
   const confirmPayment = (...x) => settle(...x).then(kick);
   // ref: 결제창을 열 때마다 새로 붙인 번호. 승인을 요청하기 전에 hold를 남겨, 답을 못 받거나 서버가 꺼져도 두 번 결제되지 않게 합니다.
-  const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
+  const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
   const settle = (id, amount, ref, approve) => lock(find(id).id, async () => {
     const o = find(id);
     if (o.payment?.ref === ref) return o;
@@ -194,7 +194,8 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
         tell(o, `${won(w.amount)}을 환불했습니다.${w.to === 'cancelled' ? ' 주문은 취소되었습니다.' : ''}`);
       } else if (action === 'approve') {
         need(o, 'review');
-        if (now() > o.deadline) { if (now() > when(o) - HOUR) stop('받으실 시간이 너무 가깝습니다. 시간을 바꿔 주세요.'); o.deadline = when(o) - HOUR; } // 매장이 받겠다고 한 주문
+        if (now() > when(o) - HOUR) stop('받으실 시간이 너무 가깝습니다. 시간을 바꿔 주세요.');
+        o.deadline = Math.max(o.deadline, Math.min(now() + HOUR, when(o) - HOUR)); // 확정한 뒤 결제하실 시간을 한 시간은 드립니다. 받기 한 시간 전은 넘기지 않습니다.
         askPay(o);
       } else if (action === 'decline') { need(o, 'review', 'pay'); o.status = 'cancelled'; tell(o, `말씀하신 주문은 준비가 어렵습니다. ${text(arg.reason, 200, '이유')}`.trim()); }
       else if (action === 'time') {
@@ -227,13 +228,14 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
       return o;
     });
 
-  // 1분마다: 결제 시한이 지난 주문 정리, 늦은 손님에게 알림
+  // 1분마다: 결제 시한이 지났거나 확인하지 못한 주문 정리, 늦은 손님에게 알림
   function tick() {
     const t = now();
     for (const o of store.all()) {
       if (locks.has(o.id)) continue;
       kick(o);
-      if (o.status === 'pay' && !o.hold && t > o.deadline) { o.status = 'expired'; tell(o, '결제 시한이 지나 주문을 확정하지 못했습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
+      if (o.status === 'pay' && !o.hold && t > o.deadline) { o.status = 'expired'; tell(o, '결제 시한이 지나 주문이 취소되었습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
+      if (o.status === 'review' && t > when(o) - HOUR) { o.status = 'cancelled'; tell(o, '매장에서 제때 확인하지 못해 주문을 받지 못했습니다. 죄송합니다. 시간을 바꿔 다시 주문하시거나 070-7717-0613으로 전화해 주세요.'); }
       if (o.status === 'ready' && o.way === 'pickup' && !o.reminded && t >= when(o) + 10 * MINUTE) { o.reminded = true; tell(o, `주문하신 메뉴가 준비되어 있습니다. ${say(noShowAt(o))}까지 보관합니다. 늦으시면 이곳에 알려 주세요.`); }
     }
   }
