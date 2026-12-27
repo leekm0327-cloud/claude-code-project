@@ -2,7 +2,6 @@ import * as R from '../shared/rules.js';
 import { MENU, TEMPS, BEANS, itemsOf, toLines } from '../shared/menu.js';
 import { FAQ, PROOFS } from '../shared/core.js';
 import { logoSvg } from './logo.js';
-import { DEFS, swatch } from './swatch.js';
 import { esc, node, $$, chat, keep } from './ui.js';
 
 const won = R.won, clock = t => { const [h, m] = t.split(':'); return `${h % 12 || 12}:${m}`; }, full = (d, t) => R.say(R.at(d, t));
@@ -12,16 +11,15 @@ const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '�
 const FOOT = `<footer><p>니트커피<br>서울 중구 소월로2길 30, 남산트라팰리스 상가동 107호<br>070-7717-0613, knitcoffee00@gmail.com</p><p>대표 이강민<br>사업자등록번호 714-21-01743<br>통신판매업 2024-서울중구-0555</p></footer>`;
 
 export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '' } = {}) {
-  let order = null, stop = null, talk = null, tried = false, draft = null, set = api.settings(), knitted = 0;
+  let order = null, stop = null, talk = null, tried = false, draft = null, set = api.settings();
   const now = () => api.now(), today = () => R.dateOf(now());
-  const bar = `${DEFS}<header class="bar">${logoSvg('mark')}<button type="button" class="link" data-do="ask">문의하기</button></header>`;
+  const bar = `<header class="bar">${logoSvg('mark')}<button type="button" class="link" data-do="ask">문의하기</button></header>`;
   const sheet = node(`<dialog aria-label="문의하기"><div class="sheet"><header><h2>문의하기</h2><button data-x class="link">닫기</button></header><div></div></div></dialog>`);
   const ask = chat($$(sheet, '.sheet>div'), { me: 'guest', quick: Object.keys(FAQ), send: async t => { const o = await api.ask(state.token, t); hold(o); ask.set(o.messages); } });
   $$(sheet, '[data-x]').onclick = () => sheet.close(); sheet.onclick = e => e.target === sheet && sheet.close();
   function hold(o) { order = o; if (state.token !== o.token) { state.token = o.token; onState(state); listen(); } }
   function listen() { stop?.(); stop = state.token ? api.watch(state.token, o => { const was = order?.status; order = o; ask.set(o.messages); if (o.status !== 'inquiry') { if ($$(root, '.after')) paint(was); else showOrder(); } }) : null; }
   function openAsk() { ask.set(order?.messages || []); sheet.showModal(); const l = $$(sheet, '.log'); l.scrollTop = l.scrollHeight; }
-  function knit(lines) { const s = swatch(lines, knitted); knitted = s.n; $$(root, '[data-knit]').innerHTML = s.html; }
 
   // 주문하기
   const spread = (n, sweet) => { const m = Number(today().slice(5, 7)), hot = Math.floor(n * (m >= 11 || m <= 3 ? .4 : .2)); return { [`ame-ice-${draft.bean}`]: n - hot, [`ame-hot-${draft.bean}`]: hot, ...(sweet && { fpl: n }) }; };
@@ -30,7 +28,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   const issue = (date, time) => { const l = lines(); return R.check({ way: 'pickup', date, time, lines: l.length ? l : [{ kind: 'drink', price: 1, qty: 1 }] }, now()).problems[0]; };
   const open = d => R.slots(d).some(t => !issue(d, t));
   function showForm(msg = '') {
-    tried = false; knitted = 0; set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
+    tried = false; set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
     if (!draft) { draft = { people: 20, bean: on[0].id, way: 'pickup', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '' }; draft.qty = spread(20); }
     if (!on.some(b => b.id === draft.bean)) draft.bean = on[0].id;
     while (!R.slots(draft.date).length || draft.date < today()) draft.date = R.addDays(draft.date, 1); draft.page = undefined;
@@ -49,7 +47,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       <section><h2>누구에게 연락드릴까요</h2><div class="pair">${f('name', '성함', 'autocomplete="name" maxlength="40"')}${f('phone', '휴대전화', 'type="tel" autocomplete="tel" maxlength="20"')}</div>
         <div class="field"><label for="g-proof">필요한 증빙</label><select id="g-proof" data-f="proof">${PROOFS.map(p => `<option>${p}</option>`).join('')}</select></div>
         <div class="pair" data-biz>${f('bizNo', '사업자등록번호', 'inputmode="numeric" maxlength="12"')}${f('bizEmail', '세금계산서 받으실 이메일', 'type="email" maxlength="100"')}</div></section>
-      </div><aside class="side"><div class="frame" data-knit></div><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><p class="bad" role="alert" data-err hidden></p><button class="go">주문하기</button>
+      </div><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><p class="bad" role="alert" data-err hidden></p><button class="go">주문하기</button>
       <details><summary>취소와 환불</summary><ul><li>음료만 주문하셨다면 받으실 시간 2시간 전까지, 디저트가 있으면 전날 오후 3시까지 전액 환불해 드립니다.</li><li>그 뒤에는 받으실 시간 1시간 전까지 20%, 1시간 안으로 남으면 30%를 빼고 환불해 드립니다.</li><li>음료는 연락 없이 30분이 지나면, 디저트는 그날 영업이 끝날 때까지 찾아가지 않으시면 40%를 빼고 환불해 드립니다.</li></ul></details></div></aside>
       <div class="dock"><div><b data-total></b><span class="sub" data-dock></span></div><button class="go">주문하기</button></div></form>${FOOT}`;
     $$(root, '#g-proof').value = draft.proof; drinks(); update();
@@ -93,7 +91,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     q('[data-do=sweet]').textContent = sweets() ? '디저트 모두 빼기' : '휘낭시에를 한 분에 하나씩 담기';
     for (const b of root.querySelectorAll('[data-way]')) b.setAttribute('aria-pressed', String(b.dataset.way === draft.way)); for (const b of root.querySelectorAll('[data-recv]')) b.setAttribute('aria-pressed', String(set.receive[b.dataset.recv] === draft.receive));
     q('[data-addr]').hidden = draft.way !== 'delivery'; q('[data-biz]').hidden = draft.proof !== '세금계산서';
-    calendar(); requests(); knit(l);
+    calendar(); requests();
     const bad = some ? r.problems.filter(x => x.code !== 'delivery') : [], notes = some ? r.notices : [];
     q('[data-prob]').innerHTML = bad.length || notes.length ? `<div class="note">${bad.map(x => `<p class="bad">${esc(x.text)}</p>${x.times.length ? `<div>${x.times.map(t => `<button type="button" class="alt" data-time="${t}">${full(draft.date, t).replace(/^.*?\) /, '')}에 받기</button>`).join('')}</div>` : ''}`).join('')}${notes.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : '';
     q('[data-when]').textContent = full(draft.date, draft.time); q('[data-where]').textContent = draft.way === 'delivery' ? draft.addr.trim() || '배달로 받기' : '매장에서 받기';
@@ -116,15 +114,14 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   // 주문한 뒤
   const STEPS = [['접수', ['review', 'pay']], ['확정', ['paid']], ['준비', ['making', 'ready']], ['배달', ['out']], ['전달', ['done']]];
   function showOrder(msg = '') {
-    knitted = 0;
-    root.innerHTML = `${bar}<div class="page after"><div class="main"><section class="hero"><h1 data-head tabindex="-1"></h1>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button></div><p class="bad" role="alert" data-err hidden></p></section><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div><aside class="side"><div class="frame" data-knit></div><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside></div>${FOOT}`;
+    root.innerHTML = `${bar}<div class="page after"><div class="main"><section class="hero"><h1 data-head tabindex="-1"></h1>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button></div><p class="bad" role="alert" data-err hidden></p></section><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside></div>${FOOT}`;
     talk = chat($$(root, '[data-chat]'), { me: 'guest', send: async t => { hold(await api.ask(state.token, t)); talk.set(order.messages); } });
     paint();
   }
   function paint(was) {
     const o = order, q = s => $$(root, s), live = ['review', 'pay', 'paid', 'making', 'ready', 'out', 'done'].includes(o.status), steps = STEPS.filter(s => s[0] !== '배달' || o.way === 'delivery'), at = steps.findIndex(s => s[1].includes(o.status)), facts = l => l.filter(Boolean).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
     q('[data-head]').textContent = HEAD[o.status](o); q('.path').hidden = !live; q('.path').innerHTML = steps.map((s, i) => `<li class="${i <= at ? 'on' : ''} ${i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${s[0]}</li>`).join('');
-    q('[data-pay]').hidden = o.status !== 'pay'; q('[data-pay-by=CARD]').textContent = `${won(o.total)} 결제하기`; knit(o.lines);
+    q('[data-pay]').hidden = o.status !== 'pay'; q('[data-pay-by=CARD]').textContent = `${won(o.total)} 결제하기`;
     q('[data-when]').textContent = full(o.date, o.time); q('[data-where]').textContent = o.way === 'delivery' ? o.addr : '매장에서 받기'; q('[data-total]').textContent = won(o.total);
     q('[data-lines]').innerHTML = facts(o.lines.map(l => [l.label, `${l.qty}${l.kind === 'drink' ? '잔' : '개'}`]));
     q('[data-due]').innerHTML = facts([o.receive && ['받으실 모습', o.receive], (o.requests?.length || o.memo) && ['요청', [...(o.requests || []), o.memo].filter(Boolean).join(', ')], o.status === 'pay' && ['결제 마감', R.say(o.deadline)], o.payment?.refunded && ['환불', won(o.payment.refunded)], ['증빙', o.proof], ['주문 번호', o.id]]);
