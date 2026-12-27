@@ -1,0 +1,71 @@
+import test from 'node:test';
+import http from 'node:http';
+import { strict as a } from 'node:assert';
+import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createApp } from '../server.js';
+import { TEMPLATES } from '../notify.js';
+import { at } from '../public/shared/rules.js';
+
+const PW = 'only-for-this-test', DAY = '2027-01-13';
+const order = (x = {}) => ({ way: 'pickup', date: DAY, time: '15:00', qty: { 'ame-ice-cotton': 10, 'lat-hot-cotton': 4 }, name: '홍길동', phone: '010-0000-0000', proof: '카드 영수증', ...x });
+const wait = async f => { for (let i = 0; i < 100; i++) { if (f()) return; await new Promise(r => setTimeout(r, 10)); } throw new Error('기다리다 끝남'); };
+// 솔라피 흉내: 실제로는 아무에게도 보내지 않습니다.
+async function boot(extra = {}) {
+  const sent = [], act = { fail: null, status: 200 };
+  const fake = http.createServer(async (q, s) => {
+    let b = ''; for await (const c of q) b += c;
+    const h = Object.fromEntries(q.headers.authorization.replace('HMAC-SHA256 ', '').split(', ').map(x => x.split('='))), good = h.signature === createHmac('sha256', 'secret').update(h.date + h.salt).digest('hex');
+    const out = (c, j) => { s.writeHead(c, { 'content-type': 'application/json' }); s.end(JSON.stringify(j)); };
+    if (!good) return out(403, { errorCode: 'SignatureDoesNotMatch', errorMessage: '서명이 다릅니다' });
+    if (q.url === '/cash/v1/balance') return out(200, { balance: 12000, point: 300 });
+    a.equal(q.url, '/messages/v4/send-many/fast'); sent.push(JSON.parse(b).messages[0]);
+    if (act.status !== 200) return out(act.status, {}); out(200, { failedMessageList: act.fail ? [{ statusCode: '1030', statusMessage: act.fail }] : [], groupInfo: {} });
+  });
+  await new Promise(r => fake.listen(0, r));
+  const clock = { t: at(DAY, '08:00') }, app = createApp({ SHOP_PASSWORD: PW, DB_FILE: ':memory:', PUBLIC_URL: 'https://order.example.com', SOLAPI_API_KEY: 'key', SOLAPI_API_SECRET: 'secret', SOLAPI_FROM: '07000000000', SOLAPI_API: `http://localhost:${fake.address().port}`, ...extra }, { now: () => clock.t });
+  await new Promise(r => app.server.listen(0, r)); const base = `http://localhost:${app.server.address().port}`;
+  const f = async (p, body, cookie) => { const r = await fetch(base + p, { method: body ? 'POST' : 'GET', headers: { ...(body && { 'content-type': 'application/json' }), ...(cookie && { cookie }) }, body: body && JSON.stringify(body) }); return { s: r.status, c: r.headers.get('set-cookie')?.split(';')[0], j: await r.json() }; };
+  return { app, core: app.core, sent, act, clock, f, get: o => app.store.get(o.id), close: async () => { await app.close(); fake.closeAllConnections(); await new Promise(r => fake.close(r)); } };
+}
+
+test('확정하면 결제 안내를 문자로 보내고, 접수만 했을 때는 보내지 않는다', async () => {
+  const x = await boot(), o = x.core.guest.order(order()); x.core.tick(); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 0);
+  await x.core.shop.act(o.id, 'approve'); await wait(() => x.get(o).note.sent); const m = x.sent[0];
+  a.deepEqual([x.sent.length, m.to, m.from, m.type], [1, '01000000000', '07000000000', 'LMS']); a.match(m.text, /홍길동 님/); a.match(m.text, /합계: [\d,]+원/); a.match(m.text, /1월 13일\(수\) 오후 3시/); a.ok(m.text.endsWith(`https://order.example.com/#o=${o.token}&m=1`)); a.doesNotMatch(m.text, /#\{|undefined/);
+  a.equal(x.core.forGuest(x.get(o)).note, undefined); x.core.tick(); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 1); await x.close();
+});
+test('승인받은 템플릿이 있으면 알림톡으로 보낸다', async () => {
+  const x = await boot({ KAKAO_PF_ID: 'PF', KAKAO_T_NO: 'T-NO' }), o = x.core.guest.order(order());
+  await x.core.shop.act(o.id, 'decline', { reason: '그 시간에는 어렵습니다.' }); await wait(() => x.get(o).note.sent); const m = x.sent[0], k = m.kakaoOptions;
+  a.deepEqual([m.type, m.text, k.pfId, k.templateId, k.disableSms], ['ATA', undefined, 'PF', 'T-NO', false]); a.equal(k.variables['#{이유}'], '그 시간에는 어렵습니다.'); a.equal(k.variables['#{주문열쇠}'], o.token);
+  const keys = [...TEMPLATES.no[1].matchAll(/#\{[^}]+\}/g)].map(v => v[0]); for (const v of keys) a.ok(k.variables[v], v); await x.close();
+});
+test('픽업은 준비 완료, 배달은 출발할 때 알린다', async () => {
+  const x = await boot(), pay = async i => { const o = x.core.guest.order(order(i)); await x.core.shop.act(o.id, 'approve'); await x.core.confirmPayment(o.id, o.total, 'k' + o.id, async () => ({ method: '카드' })); await x.core.shop.act(o.id, 'make'); x.sent.length = 0; return o; };
+  const p = await pay(); await x.core.shop.act(p.id, 'ready'); await wait(() => x.get(p).note.sent && x.sent.length); a.match(x.sent[0].text, /준비되었습니다/); a.match(x.sent[0].text, /외 1가지/);
+  const d = await pay({ way: 'delivery', addr: '예시 빌딩 8층', time: '16:30', qty: { 'ame-ice-cotton': 40 } }); await x.core.shop.act(d.id, 'ready'); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 0);
+  await x.core.shop.act(d.id, 'out'); await wait(() => x.sent.length); a.match(x.sent[0].text, /출발했습니다[\s\S]*예시 빌딩 8층/); await x.close();
+});
+test('매장이 답하지 못했거나 결제 마감이 지나면 취소를 알린다', async () => {
+  const x = await boot(), late = x.core.guest.order(order()), due = x.core.guest.order(order({ time: '16:00' })); await x.core.shop.act(due.id, 'approve'); await wait(() => x.sent.length); x.sent.length = 0;
+  x.clock.t = at(DAY, '14:30'); x.core.tick(); await wait(() => x.sent.length === 2); a.deepEqual([x.get(late).status, x.get(due).status], ['cancelled', 'expired']); a.ok(x.sent.every(m => /취소되었습니다/.test(m.text))); await x.close();
+});
+test('거절되면 네 번까지 보내고, 답이 없으면 한 번만 더 보낸다. 주문은 그대로 진행된다', async () => {
+  const x = await boot(); x.act.fail = '잔액이 부족합니다.'; const o = x.core.guest.order(order()); a.equal((await x.core.shop.act(o.id, 'approve')).status, 'pay'); await wait(() => x.get(o).note.tries === 1);
+  for (let i = 0; i < 8; i++) { x.clock.t += 5 * 60000; x.core.tick(); await new Promise(r => setTimeout(r, 25)); } a.equal(x.sent.length, 4); a.equal(x.get(o).note.error, '잔액이 부족합니다.'); a.equal(x.get(o).status, 'pay');
+  x.sent.length = 0; x.act.status = 502; const n = x.core.guest.order(order({ time: '17:00' })); await x.core.shop.act(n.id, 'approve'); await wait(() => x.get(n).note.tries); for (let i = 0; i < 5; i++) { x.clock.t += 5 * 60000; x.core.tick(); await new Promise(r => setTimeout(r, 25)); } a.equal(x.sent.length, 2); await x.close();
+});
+test('그사이 결제가 끝나면 밀린 결제 안내를 보내지 않는다', async () => {
+  const x = await boot(); x.act.fail = '잠시 안 됨'; const o = x.core.guest.order(order()); await x.core.shop.act(o.id, 'approve'); await wait(() => x.get(o).note.tries === 1);
+  await x.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' })); x.act.fail = null; x.clock.t += 600000; x.core.tick(); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 1); await x.close();
+});
+test('체험 서버는 손님께 보내지 않고, 매장의 시험 발송만 보낸다', async () => {
+  const x = await boot({ DEMO: '1' }), o = x.core.guest.order(order()); await x.core.shop.act(o.id, 'approve'); x.core.tick(); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 0); a.equal((await x.f('/api/config')).j.notify, false);
+  a.equal((await x.f('/api/shop/note', { kind: 'ok', phone: '01000000000' })).s, 401); const { c } = await x.f('/api/shop/login', { password: PW });
+  a.deepEqual((await x.f('/api/shop/note', null, c)).j, { on: true, ok: true, live: false, balance: 12300, kakao: [] });
+  a.deepEqual((await x.f('/api/shop/note', { kind: 'out', phone: '010-0000-0000' }, c)).j, { by: '문자' }); a.equal(x.sent.length, 1);
+  a.equal((await x.f('/api/shop/note', { kind: 'ok', phone: '02-000-0000' }, c)).s, 502); a.equal((await x.f('/api/shop/note', { kind: 'toString', phone: '01000000000' }, c)).s, 400); a.equal(x.sent.length, 1); await x.close();
+});
+test('알림 설정이 모자라면 서버가 시작하지 않는다', () => { const e = { SHOP_PASSWORD: PW, DB_FILE: ':memory:', SOLAPI_API_KEY: 'k' }; a.throws(() => createApp(e), /SOLAPI/); a.throws(() => createApp({ ...e, SOLAPI_API_SECRET: 's', SOLAPI_FROM: '07000000000' }), /https/); });
+test('카카오에 등록할 글과 실제로 보내는 글이 같다', () => { const doc = readFileSync(new URL('../../docs/알림톡_템플릿.md', import.meta.url), 'utf8'); for (const [name, body] of Object.values(TEMPLATES)) a.ok(doc.includes(body), name); });

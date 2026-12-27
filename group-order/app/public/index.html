@@ -4,7 +4,7 @@
 <script type="module">
 import { config, guestApi } from './js/api.js';
 import { mountGuest } from './js/guest.js';
-const q = new URLSearchParams(location.search), from = /^#([\w-]{32})$/.exec(location.hash)?.[1], state = { token: from || null };
+const q = new URLSearchParams(location.search), from = /^#(?:o=)?([\w-]{32})(?:&|$)/.exec(location.hash)?.[1], state = { token: from || null };
 try { state.token ||= localStorage.getItem('order'); } catch {}
 const keep = s => { try { s.token ? localStorage.setItem('order', s.token) : localStorage.removeItem('order'); } catch {} history.replaceState(null, '', s.token ? '/#' + s.token : '/'); };
 keep(state);

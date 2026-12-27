@@ -10,6 +10,7 @@ import { dateOf } from './public/shared/rules.js';
 import { tidySettings, settingsProblem } from './public/shared/menu.js';
 import { createKcp } from './kcp.js';
 import { createPlace } from './tossplace.js';
+import { createNotify, TEMPLATES } from './notify.js';
 
 const DAY = 86400000, PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
@@ -26,6 +27,11 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const place = [env.TOSSPLACE_ACCESS_KEY, env.TOSSPLACE_SECRET_KEY, env.TOSSPLACE_MERCHANT_ID];
   if (place.some(Boolean) && !(place.every(Boolean) && /^\d+$/.test(place[2]))) throw new Error('토스 포스 연결에는 TOSSPLACE_ACCESS_KEY, TOSSPLACE_SECRET_KEY, 숫자로 된 TOSSPLACE_MERCHANT_ID가 모두 필요합니다.');
   const pos = place[0] ? createPlace({ accessKey: place[0], secretKey: place[1], merchantId: place[2], base: env.TOSSPLACE_API }) : null;
+
+  const sms = [env.SOLAPI_API_KEY, env.SOLAPI_API_SECRET, env.SOLAPI_FROM];
+  if (sms.some(Boolean) && !(sms.every(Boolean) && /^\d{8,12}$/.test(sms[2]) && https)) throw new Error('손님 알림에는 SOLAPI_API_KEY, SOLAPI_API_SECRET, 숫자만 적은 SOLAPI_FROM과 https로 시작하는 PUBLIC_URL이 모두 필요합니다.');
+  const note = sms[0] ? createNotify({ key: sms[0], secret: sms[1], from: sms[2], pf: env.KAKAO_PF_ID, templates: { ok: env.KAKAO_T_OK, no: env.KAKAO_T_NO, ready: env.KAKAO_T_READY, out: env.KAKAO_T_OUT }, origin, base: env.SOLAPI_API }) : null;
+  const notify = demo ? null : note; // 체험 서버에서는 남의 번호를 적을 수 있으므로 매장의 시험 발송만 나갑니다.
 
   const file = env.DB_FILE || './data/orders.db'; if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -45,7 +51,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const guests = new Map(), shops = new Set();
   const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
   const core = createCore({
-    store, now, pos, settings: () => settings,
+    store, now, pos, notify, settings: () => settings,
     pay: kcp || { refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
     emit: o => { for (const r of guests.get(o.token) || []) send(r, core.forGuest(o)); for (const r of shops) send(r, o); },
     newId: () => { for (;;) { const id = `KN${dateOf(now()).slice(2).replaceAll('-', '')}-${randomBytes(3).toString('hex').toUpperCase()}`; if (!store.get(id)) return id; } },
@@ -84,7 +90,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     if (req.method === 'POST') { // 다른 사이트에서 대신 보내는 요청 막기
       const from = req.headers.origin; if (from && from !== (origin || `http://${req.headers.host}`)) throw new Stop('허용하지 않는 요청입니다.', 403);
     }
-    if (route === 'GET config') return json(res, { pay: kcp ? kcp.test ? 'test' : 'live' : '', demo, now: now(), settings, pos: !!pos });
+    if (route === 'GET config') return json(res, { pay: kcp ? kcp.test ? 'test' : 'live' : '', demo, now: now(), settings, pos: !!pos, notify: !!notify });
     if (route === 'POST orders') { limit('o' + ip, 20, 600000); return json(res, core.forGuest(core.guest.order(await body(req)))); }
     if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
     if (route === 'POST coupon') { limit('k' + ip, 20, 600000); return json(res, core.guest.coupon((await body(req)).code)); }
@@ -116,6 +122,13 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
         if (!pos) return json(res, { on: false });
         if (req.method === 'POST') { limit('pos', 5, 600000); try { return json(res, await pos.sample(now())); } catch (e) { throw new Stop(e.message, 502); } }
         try { return json(res, { on: true, ok: true, ...await pos.check() }); } catch (e) { return json(res, { on: true, ok: false, error: e.message }); }
+      }
+      if (a === 'note' && !b) { // 손님 알림 연결 확인과 시험 발송
+        if (!note) return json(res, { on: false });
+        if (req.method !== 'POST') { try { return json(res, { on: true, ok: true, live: !!notify, ...await note.check() }); } catch (e) { return json(res, { on: true, ok: false, error: e.message }); } }
+        limit('note', 10, 600000); const x = await body(req); if (!Object.hasOwn(TEMPLATES, x.kind)) throw new Stop('보낼 안내를 골라 주세요.');
+        const t = now() + DAY, eg = { name: '시험 발송', phone: x.phone, way: x.kind === 'out' ? 'delivery' : 'pickup', addr: '예시 빌딩 8층', date: dateOf(t), time: '15:00', total: 73200, deadline: t, token: '0'.repeat(32), lines: [{ label: '아메리카노 차갑게, 코튼' }, {}] };
+        try { return json(res, { by: await note.send(x.kind, eg, '시험으로 보내는 안내입니다.') }); } catch (e) { throw new Stop(e.message, 502); }
       }
       if (req.method === 'POST' && a === 'settings') { const x = await body(req), bad = settingsProblem(x); if (bad) throw new Stop(bad); settings = tidySettings(x); db.prepare('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body').run(JSON.stringify(settings)); return json(res, settings); }
       if (req.method === 'POST' && a === 'orders' && b) {

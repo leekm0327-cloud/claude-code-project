@@ -20,7 +20,7 @@ async function findAddress(host, done) {
   }).embed(host);
 }
 export const guestApi = cfg => ({
-  findAddress,
+  findAddress, notify: cfg.notify,
   now, settings: () => cfg.settings, order: x => call('orders', { body: x }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), review: (token, x) => call('mine/review', { token, body: x }), coupon: code => call('coupon', { body: { code } }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
   async pay(o, method) {
     if (cfg.demo) return call('mine/demo-pay', { token: o.token, body: {} });
@@ -32,4 +32,4 @@ export const guestApi = cfg => ({
     document.body.append(f); f.submit(); await new Promise(r => setTimeout(r, 8000)); f.remove();
   },
 });
-export const shopApi = { now, settings: async () => (await call('config')).settings, saveSettings: s => call('shop/settings', { body: s }), posCheck: () => call('shop/pos'), posSample: () => call('shop/pos', { body: {} }), list: () => call('shop/orders'), login: password => call('shop/login', { body: { password } }), see: id => call('shop/orders/' + id, { body: { action: 'see' } }), say: (id, text) => call('shop/orders/' + id, { body: { action: 'say', text } }), act: (id, action, arg) => call('shop/orders/' + id, { body: { ...arg, action } }), watch: (cb, again) => listen('shop/live', cb, again) };
+export const shopApi = { now, settings: async () => (await call('config')).settings, saveSettings: s => call('shop/settings', { body: s }), posCheck: () => call('shop/pos'), posSample: () => call('shop/pos', { body: {} }), noteCheck: () => call('shop/note'), noteSample: (kind, phone) => call('shop/note', { body: { kind, phone } }), list: () => call('shop/orders'), login: password => call('shop/login', { body: { password } }), see: id => call('shop/orders/' + id, { body: { action: 'see' } }), say: (id, text) => call('shop/orders/' + id, { body: { action: 'say', text } }), act: (id, action, arg) => call('shop/orders/' + id, { body: { ...arg, action } }), watch: (cb, again) => listen('shop/live', cb, again) };
