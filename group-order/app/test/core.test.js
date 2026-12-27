@@ -80,3 +80,9 @@ test('쿠폰 최소 금액은 쿠폰보다 커야 한다', () => { const r = tid
 test('금액은 숫자로 적은 것만 읽는다', () => { a.deepEqual(['5,000', '5000원', ' 12 '].map(money), [5000, 5000, 12]); for (const x of ['5천원', '5만', '-5', '1.5', '', null]) a.ok(Number.isNaN(money(x)), String(x)); });
 test('자릿수가 모자란 휴대전화는 받지 않는다', () => { a.ok(phoneOk('010-1234-5678')); a.ok(phoneOk('02-123-4567')); a.ok(!phoneOk('010-1234-567')); a.throws(() => { const s = setup(); s.core.guest.order(s.input({ phone: '0101234567' })); }, /끝까지/); });
 test('저장할 수 없는 설정은 이유를 알려 준다', () => { const x = f => { const s = structuredClone(DEFAULTS); f(s); return settingsProblem(s); }; a.equal(x(() => {}), ''); a.match(x(s => { s.beans.silk.extra = 20000; }), /10,000원/); a.match(x(s => { for (const b in s.beans) s.beans[b].on = false; }), /하나 이상/); a.match(x(s => { s.requests = ['ㄱ'.repeat(41)]; }), /40자/); a.match(x(s => { s.review.min = 5000; }), /1,000원/); a.match(x(s => { s.review.amount = NaN; }), /쿠폰 금액/); });
+test('1인 접시 포장은 한 접시 500원, 디저트를 모두 담을 만큼만', () => {
+  const n = (desserts, plate) => toLines({ fpl: desserts, plate }).find(l => l.kind === 'plate')?.qty;
+  a.equal(n(20, 20), 20); a.equal(n(20, 30), 20); a.equal(n(40, 20), 20); a.equal(n(41, 20), 21); a.equal(n(20, 0), undefined); a.equal(n(0, 20), undefined); a.equal(n(20, -3), undefined); a.equal(n(20, 'x'), undefined);
+  const { core, input } = setup(at(TUE, '09:00')), o = core.guest.order(input({ qty: { 'ame-ice-cotton': 20, fpl: 20, plate: 20 } }));
+  a.equal(o.total, 100000 + 64000 + 10000); a.equal(o.desserts, 20); a.equal(o.cups, 20); a.equal(o.lines.at(-1).label, '디저트 1인 접시 포장');
+});

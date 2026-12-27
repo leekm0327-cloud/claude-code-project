@@ -31,7 +31,7 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
           memo: [`단체 ${o.time} ${o.way === 'delivery' ? `배달 ${o.addr}` : '픽업'}`, o.name, o.receive, ...(o.requests || []), o.memo].filter(Boolean).join(' / ').slice(0, 250),
           lineItems: o.lines.map(l => ({
             diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
-            item: { title: l.label, category: { title: l.kind === 'drink' ? '단체주문 음료' : '단체주문 디저트' } },
+            item: { title: l.label, category: { title: { drink: '단체주문 음료', plate: '단체주문 포장' }[l.kind] || '단체주문 디저트' } },
             itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: l.price, isTaxFree: false, taxInclusive: true },
           })),
           chargePrice: { listPrice: o.subtotal ?? o.total, discountAmount: net - (o.subtotal ?? o.total), serviceChargeAmount: 0, totalAmount: net, ...money },

@@ -13,6 +13,9 @@ export const MENU = [
   { id: 'tpc', name: '피칸 타르트', price: 4000, kind: 'dessert', photo: true },
   { id: 'tbf', name: '비프 타르트', price: 5500, kind: 'dessert', photo: true },
 ];
+// 디저트를 한 분씩 담는 포장. 한 접시에 두 개까지 담습니다. 기본 봉투 포장은 돈을 받지 않습니다.
+export const PLATE = { price: 500, max: 2, label: '디저트 1인 접시 포장' };
+export const UNIT = { drink: '잔', dessert: '개', plate: '개' };
 export const TEMPS = { ice: '차갑게', hot: '따뜻하게' };
 // 이름과 설명은 공식몰을 따랐습니다.
 export const BEANS = [
@@ -54,7 +57,13 @@ export const itemsOf = set => MENU.flatMap(m => m.kind === 'drink'
   ? BEANS.filter(b => set.beans[b.id].on).flatMap(b => Object.keys(TEMPS).map(t => ({ ...m, price: m.price + set.beans[b.id].extra, key: `${m.id}-${t}-${b.id}`, temp: t, bean: b.id, label: `${m.name} ${TEMPS[t]}, ${b.short}` })))
   : [{ ...m, key: m.id, label: m.name }]);
 // { 'ame-ice-cotton': 20 } 를 주문 줄로 바꿉니다. 가격은 항상 여기서 읽습니다.
-export const toLines = (qty, set = DEFAULTS) => itemsOf(set).flatMap(i => {
+const picked = (qty, set) => itemsOf(set).flatMap(i => {
   const n = Math.floor(Number(qty?.[i.key]) || 0);
   return n > 0 ? [{ key: i.key, label: i.label, kind: i.kind, temp: i.temp, bean: i.bean, price: i.price, qty: Math.min(n, 999) }] : [];
 });
+// 접시 수는 디저트 수를 넘지 않고, 모두 담기에 모자라지 않게 맞춥니다. 화면과 서버가 같은 셈을 씁니다.
+export function toLines(qty, set = DEFAULTS) {
+  const lines = picked(qty, set), n = lines.reduce((a, l) => a + (l.kind === 'dessert' ? l.qty : 0), 0), want = Math.floor(Number(qty?.plate) || 0);
+  if (n && want > 0) lines.push({ key: 'plate', label: PLATE.label, kind: 'plate', price: PLATE.price, qty: Math.min(n, Math.max(want, Math.ceil(n / PLATE.max))) });
+  return lines;
+}
