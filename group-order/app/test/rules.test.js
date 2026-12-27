@@ -25,3 +25,6 @@ test('문 여는 시간 30잔', () => eq(codes(run(WED, '07:00', [D(30)], [TUE, 
 test('무료 취소 시한', () => { eq(R.say(run(WED, '15:00', [D(5)], [WED, '09:00']).freeCancel), '1월 13일(수) 오후 1시'); eq(R.say(run(WED, '15:00', [F(5)], [TUE, '09:00']).freeCancel), '1월 12일(화) 오후 3시'); });
 test('해가 바뀌는 전날', () => eq(R.say(run('2027-01-01', '15:00', [F(1)], ['2026-12-30', '09:00']).deadline), '12월 31일(목) 낮 12시'));
 test('빈 주문', () => eq(codes(run(WED, '15:00', [], [WED, '09:00'])), 'empty'));
+
+test('받는 시간은 10분 간격이고 시와 분으로 나뉜다', () => { const h = R.hoursIn(SUN); assert.deepEqual(h[0], ['09', ['09:00', '09:10', '09:20', '09:30', '09:40', '09:50']]); assert.deepEqual(h.at(-1), ['18', ['18:00']]); assert.deepEqual(h.flatMap(x => x[1]), R.slots(SUN)); });
+test('바쁜 시간이면 바로 앞뒤 시간을 권한다', () => { assert.deepEqual(run(WED, '12:10', [D(30)], [TUE, '09:00']).problems.find(x => x.code === 'peak').times, ['11:50', '13:40']); });

@@ -3,6 +3,7 @@
 export const RULES = {
   hours: { weekday: ['07:00', '20:00'], holiday: ['09:00', '20:00'], sunday: ['09:00', '18:00'] }, // 토요일은 공휴일과 같음
   peak: { weekday: ['12:00', '13:30'], weekend: ['14:00', '16:00'] },
+  slotMin: 10,           // 받는 시간을 고르는 간격(분)
   peakCups: 30,          // 바쁜 시간에는 이 잔 수부터 받지 않음
   bigCups: 50,           // 이 잔 수부터 전날 마감
   leadHours: 3,          // 50잔 미만 음료: 받기 몇 시간 전까지
@@ -31,7 +32,9 @@ const dow = d => new Date(`${d}T00:00:00Z`).getUTCDay();
 export const dayKind = d => dow(d) === 0 ? 'sunday' : dow(d) === 6 || RULES.holidays.includes(d) ? 'holiday' : 'weekday';
 export const hoursOf = d => RULES.hours[dayKind(d)];
 export const peakOf = d => dayKind(d) === 'weekday' ? RULES.peak.weekday : RULES.peak.weekend;
-export const slots = d => { const [o, c] = hoursOf(d), r = []; for (let t = at(d, o); t <= at(d, c); t += 30 * MIN) r.push(timeOf(t)); return r; };
+export const slots = d => { const [o, c] = hoursOf(d), r = []; for (let t = at(d, o); t <= at(d, c); t += RULES.slotMin * MIN) r.push(timeOf(t)); return r; };
+// 시간을 먼저, 분을 다음에 고르도록 나눈 목록: [['07', ['07:00', '07:10', ...]], ...]
+export const hoursIn = d => { const s = slots(d); return [...new Set(s.map(t => t.slice(0, 2)))].map(h => [h, s.filter(t => t.startsWith(h))]); };
 // '5,000원'은 5000, '5천원'처럼 숫자가 아닌 글이 섞이면 NaN
 export const money = v => { const m = /^\s*(\d[\d,]*)\s*원?\s*$/.exec(String(v ?? '')); return m ? Number(m[1].replaceAll(',', '')) : NaN; };
 export const phoneOk = v => /^(010\d{8}|0(?!10)\d{8,10})$/.test(String(v ?? '').replace(/\D/g, ''));
@@ -66,7 +69,7 @@ export function check({ way, date, time, lines }, now) {
   const [ps, pe] = peakOf(date);
   if (when >= at(date, ps) && when <= at(date, pe)) {
     if (cups >= RULES.peakCups) no('peak', `${ps}~${pe}에는 ${RULES.peakCups}잔 이상 준비가 어렵습니다.`,
-      [timeOf(at(date, ps) - 30 * MIN), timeOf(at(date, pe) + 30 * MIN)]);
+      [timeOf(at(date, ps) - RULES.slotMin * MIN), timeOf(at(date, pe) + RULES.slotMin * MIN)]);
     else out.notices.push('바쁜 시간이라 매장에서 시간을 조율해 연락드릴 수 있습니다.');
   }
   const ready = at(date, open) + RULES.openGapMin * MIN;

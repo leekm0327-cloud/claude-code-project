@@ -4,7 +4,7 @@ import { FAQ, PROOFS } from '../shared/core.js';
 import { logoSvg } from './logo.js';
 import { esc, node, $$, chat, keep, stars, hold as stash, tel } from './ui.js';
 
-const won = R.won, clock = t => { const [h, m] = t.split(':'); return `${h % 12 || 12}:${m}`; }, full = (d, t) => R.say(R.at(d, t));
+const won = R.won, full = (d, t) => R.say(R.at(d, t));
 const clamp = v => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
 const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '매장에서 확인하고 있습니다.', pay: () => '결제하시면 주문이 확정됩니다.', paid: o => `${R.say(R.at(o.date, o.time)).replace(/(오전|오후|낮) /, '$1\u00a0')}에 뵙겠습니다.`, making: () => '지금 만들고 있습니다.', ready: o => o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : '준비되었습니다. 매장에서 받아 가세요.', out: () => '배달하러 가고 있습니다.', done: () => '맛있게 드세요.', cancelled: () => '취소된 주문입니다.', expired: () => '결제 시한이 지났습니다.', noshow: () => '찾아가지 않으신 주문입니다.' };
 
@@ -45,8 +45,9 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const f = (k, label, attr = '') => `<div class="field"><label for="g-${k}">${label}</label><input id="g-${k}" data-f="${k}" value="${esc(draft[k])}" aria-describedby="e-${k}" ${attr}><p class="bad" id="e-${k}" hidden></p></div>`;
     root.innerHTML = `${bar}<form class="page" novalidate><div class="main">
       ${msg ? `<p class="note bad" role="alert">${esc(msg)}</p>` : ''}
-      <section class="hero"><h1><label for="g-people">몇 분이 드시나요</label></h1><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}"><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 50, 100].map(n => `<button type="button" data-n="${n}">${n}명</button>`).join('')}</div></section>
-      <section id="when"><h2>언제 받으시나요</h2><div data-prob aria-live="polite"></div><div class="cal" data-cal></div><div data-times></div></section>
+      <section class="hero"><h1><label for="g-people">몇 분이 드시나요</label></h1><div class="big"><button type="button" class="rnd" data-p="-5" aria-label="다섯 명 줄이기">−</button><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}" aria-describedby="g-exact"><button type="button" class="rnd" data-p="5" aria-label="다섯 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 50, 100].map(n => `<button type="button" data-n="${n}">${n}명</button>`).join('')}</div><p class="sub" id="g-exact">정확한 인원은 숫자를 눌러 적어 주세요.</p></section>
+      <section id="when"><h2>며칠에 받으시나요</h2><div class="cal" data-cal></div></section>
+      <section id="time"><h2>몇 시에 받으시나요</h2><p class="pickd" data-picked aria-live="polite"></p><div data-prob aria-live="polite"></div><div data-times></div></section>
       <section id="menu"><h2>어떤 음료를 드릴까요</h2><div data-drinks></div><p class="sub" data-gap hidden></p></section>
       <section><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><div data-sweets></div></section>
       <section><h2>어떻게 받으시나요</h2><div class="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>매장에서 받기</b><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>배달로 받기</b><span>12만원부터, 배달비 없음</span></button></div><p class="bad" data-short aria-live="polite" hidden></p>
@@ -102,11 +103,17 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const first = R.addDays(base, draft.page * 28), days = Array.from({ length: 28 }, (_, i) => R.addDays(first, i)), mon = [...new Set(days.filter(d => d >= today() && d <= last).map(d => Number(d.slice(5, 7))))];
     $$(root, '[data-cal]').innerHTML = `<div class="mon"><button type="button" class="rnd" data-m="-1" aria-label="앞의 4주" ${draft.page ? '' : 'disabled'}>‹</button><b aria-live="polite">${mon.map(m => m + '월').join(', ')}</b><button type="button" class="rnd" data-m="1" aria-label="다음 4주" ${draft.page < pages ? '' : 'disabled'}>›</button></div><div class="grid">${[...'일월화수목금토'].map(d => `<span>${d}</span>`).join('')}${days.map(d => { const ok = d >= today() && d <= last && open(d); return `<button type="button" data-day="${d}" class="${d === today() ? 'today' : ''}" aria-pressed="${d === draft.date}" aria-label="${full(d, '00:00').replace(/\).*/, ')')}" ${ok || d === draft.date ? '' : 'disabled'}>${d.endsWith('-01') ? `<small>${Number(d.slice(5, 7))}월</small>` : d === today() ? '<small>오늘</small>' : ''}${Number(d.slice(8))}</button>`; }).join('')}</div>`;
     if (had) $$(root, `[data-day="${had}"]`)?.focus({ preventScroll: true });
-    const s = R.slots(draft.date), hadT = document.activeElement?.dataset?.time, part = (name, list) => list.length ? `<h3>${name}</h3><div class="times">${list.map(t => { const no = issue(draft.date, t); return `<button type="button" data-time="${t}" aria-label="${full(draft.date, t).replace(/^.*?\) /, '')}" aria-pressed="${t === draft.time}" ${no && t !== draft.time ? 'disabled' : ''}>${clock(t)}</button>`; }).join('')}</div>` : '';
-    $$(root, '[data-times]').innerHTML = part('오전', s.filter(t => t < '12')) + part('오후', s.filter(t => t >= '12')) + (s.some(t => issue(draft.date, t)) ? '<p class="sub">흐린 시간은 지금 담으신 양으로는 준비가 어렵습니다.</p>' : '');
-    if (hadT) $$(root, `[data-time="${hadT}"]`)?.focus({ preventScroll: true });
+    // 시간을 먼저, 그 시간의 분을 다음에 고릅니다.
+    const hs = R.hoursIn(draft.date), at = document.activeElement?.closest?.('[data-times]') && Object.entries(document.activeElement.dataset)[0], cur = draft.time.slice(0, 2), none = l => l.every(t => issue(draft.date, t)), spoken = t => full(draft.date, t).replace(/^.*?\) /, '');
+    const hour = ([h, l]) => `<button type="button" data-hour="${h}" aria-label="${spoken(h + ':00')}" aria-pressed="${h === cur}" ${h !== cur && none(l) ? 'disabled' : ''}>${h % 12 || 12}시</button>`;
+    const min = t => `<button type="button" data-time="${t}" aria-label="${spoken(t)}" aria-pressed="${t === draft.time}" ${t !== draft.time && issue(draft.date, t) ? 'disabled' : ''}>${t.endsWith('00') ? '정각' : Number(t.slice(3)) + '분'}</button>`;
+    const part = (name, list, f) => list.length ? `<div role="group" aria-label="${name}"><h3>${name}</h3><div class="times">${list.map(f).join('')}</div></div>` : '';
+    $$(root, '[data-times]').innerHTML = part('오전', hs.filter(x => x[0] < '12'), hour) + part('오후', hs.filter(x => x[0] >= '12'), hour) + part('분', hs.find(x => x[0] === cur)?.[1] || [], min) + (hs.some(x => x[1].some(t => issue(draft.date, t))) ? '<p class="sub">흐린 시간은 지금 담으신 양으로는 준비가 어렵습니다.</p>' : '');
+    $$(root, '[data-picked]').textContent = full(draft.date, draft.time);
+    if (at) $$(root, `[data-times] [data-${at[0]}="${at[1]}"]`)?.focus({ preventScroll: true });
   }
   const pickDay = d => { draft.date = d; const s = R.slots(d); if (!s.includes(draft.time) || issue(d, draft.time)) draft.time = s.find(t => t >= draft.time && !issue(d, t)) || s.find(t => !issue(d, t)) || s[0]; };
+  const pickHour = h => { const l = R.hoursIn(draft.date).find(x => x[0] === h)[1], ok = l.filter(t => !issue(draft.date, t)), same = `${h}:${draft.time.slice(3)}`; draft.time = ok.includes(same) ? same : ok[0] || l[0]; };
   const saved = () => (keep('requests') || []).filter(x => typeof x === 'string').slice(0, 8);
   function requests() {
     const at = document.activeElement?.closest?.('[data-reqs]') && Object.entries(document.activeElement.dataset)[0];
@@ -146,7 +153,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
   async function submit(e) {
     e.preventDefault(); tried = true; const { r, ok } = update(), err = $$(root, '[data-err]');
-    if (!ok) { const m = missing()[0], code = r.problems[0]?.code, to = $$(root, code ? (code === 'delivery' ? '.ways' : code === 'empty' ? '#menu' : '#when') : m[2] === 'receive' ? '.recv' : `#g-${m[2]}`); to.scrollIntoView({ block: code && code !== 'delivery' ? 'start' : 'center' }); (to.matches('input') ? to : $$(to, 'button:not(:disabled)'))?.focus({ preventScroll: true }); return; }
+    if (!ok) { const m = missing()[0], code = r.problems[0]?.code, to = $$(root, code ? (code === 'delivery' ? '.ways' : code === 'empty' ? '#menu' : code === 'far' ? '#when' : '#time') : m[2] === 'receive' ? '.recv' : `#g-${m[2]}`); to.scrollIntoView({ block: code && code !== 'delivery' ? 'start' : 'center' }); (to.matches('input') ? to : $$(to, 'button:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     const btns = root.querySelectorAll('.go'); btns.forEach(b => { b.disabled = true; });
     try { hold(await api.order({ ...draft, coupon: cutOf(r.total) ? draft.cp.code : undefined, memo: [...draft.mine, draft.memo.trim()].filter(Boolean).join(', ').slice(0, 300), token: order?.status === 'inquiry' ? state.token : undefined })); draft.cp = null; stash(null); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
     catch (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'center' }); btns.forEach(b => { b.disabled = false; }); }
@@ -187,9 +194,9 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   root.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset, flip = (a, x) => a.includes(x) ? a.filter(y => y !== x) : [...a, x];
     if (d.k && d.d) { draft.qty[d.k] = clamp((draft.qty[d.k] || 0) + Number(d.d)); if (!d.k.includes('-')) draft.each = false; }
-    else if (d.p) people(Math.max(1, (draft.people || 0) + Number(d.p))); else if (d.n) people(d.n);
+    else if (d.p) { const n = draft.people || 0; people(d.p > 0 ? Math.floor(n / 5) * 5 + 5 : Math.max(Math.ceil(n / 5) * 5 - 5, Math.min(n, 5) || 5)); } else if (d.n) people(d.n);
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
-    else if (d.day) pickDay(d.day); else if (d.time) draft.time = d.time;
+    else if (d.day) pickDay(d.day); else if (d.time) draft.time = d.time; else if (d.hour) pickHour(d.hour);
     else if (d.bean) { const [id, n, to] = d.bean.split(':'), from = draft.split[id][n]; if (to !== from) { for (const t in TEMPS) { draft.qty[`${id}-${t}-${to}`] = draft.qty[`${id}-${t}-${from}`] || 0; draft.qty[`${id}-${t}-${from}`] = 0; } draft.split[id][n] = to; drinks(); $$(root, `[data-bean="${d.bean}"]`).focus({ preventScroll: true }); } }
     else if (d.split) { const s = draft.split[d.split]; s.push(BEANS.find(x => set.beans[x.id].on && !s.includes(x.id)).id); drinks(); $$(root, `[data-k="${d.split}-ice-${s.at(-1)}"][data-d="1"]`).focus({ preventScroll: true }); }
     else if (d.unsplit) { const [id, n] = d.unsplit.split(':'), [gone] = draft.split[id].splice(n, 1); for (const t in TEMPS) draft.qty[`${id}-${t}-${gone}`] = 0; drinks(); $$(root, `[data-split="${id}"]`)?.focus({ preventScroll: true }); }
