@@ -11,6 +11,7 @@
 | `group-order/src/pdf.js` | 화면을 PDF로 뽑고 넘친 글자가 있는지 확인합니다 |
 | `group-order/app/` | 주문, 결제, 채팅 시스템. 손님 화면은 `/`, 매장 화면은 `/shop` |
 | `group-order/later/` | 포장 방법을 정한 뒤 다시 쓸 3D 포장 그림. 지금은 쓰지 않습니다 |
+| `group-order/photos/cutouts/` | 디저트 배경을 지운 원본 크기 사진(PNG). 나중에 포장 예시를 합성할 때 씁니다. 파일 이름은 `menu.js`의 메뉴 번호와 같습니다 |
 | `group-order/docs/` | 문의 글 초안 |
 | `group-order/assets/` | 로고. 작은 이미지를 따라 그린 것이라 인쇄 전에 원본으로 바꿔야 합니다 |
 

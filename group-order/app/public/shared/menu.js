@@ -3,10 +3,15 @@ export const MENU = [
   { id: 'ame', name: '아메리카노', price: 5000, kind: 'drink' },
   { id: 'lat', name: '카페라떼', price: 5800, kind: 'drink' },
   { id: 'flw', name: '플랫화이트', price: 5800, kind: 'drink' },
-  { id: 'fpl', name: '휘낭시에 플레인', price: 3200, kind: 'dessert' },
-  { id: 'fsc', name: '휘낭시에 솔티 카라멜', price: 3600, kind: 'dessert' },
-  { id: 'fal', name: '휘낭시에 로스티드 아몬드', price: 3800, kind: 'dessert' },
-  { id: 'fac', name: '휘낭시에 애플 시나몬 크럼블', price: 4000, kind: 'dessert' },
+  { id: 'fpl', name: '휘낭시에 플레인', price: 3200, kind: 'dessert', photo: true },
+  { id: 'fsc', name: '휘낭시에 솔티 카라멜', price: 3600, kind: 'dessert' }, // 사진을 찍으면 img/fsc.webp 로 넣고 photo: true
+  { id: 'fal', name: '휘낭시에 로스티드 아몬드', price: 3800, kind: 'dessert', photo: true },
+  { id: 'fac', name: '휘낭시에 애플 시나몬 크럼블', price: 4000, kind: 'dessert', photo: true },
+  { id: 'teg', name: '에그 타르트', price: 3400, kind: 'dessert', photo: true },
+  { id: 'tcn', name: '콘 타르트', price: 3800, kind: 'dessert', photo: true },
+  { id: 'tch', name: '초콜릿 타르트', price: 3800, kind: 'dessert', photo: true },
+  { id: 'tpc', name: '피칸 타르트', price: 4000, kind: 'dessert', photo: true },
+  { id: 'tbf', name: '비프 타르트', price: 5500, kind: 'dessert', photo: true },
 ];
 export const TEMPS = { ice: '차갑게', hot: '따뜻하게' };
 // 이름과 설명은 공식몰을 따랐습니다.
