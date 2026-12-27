@@ -37,6 +37,11 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const read = r => r && JSON.parse(r.body);
   const store = { get: id => read(q.id.get(String(id))), byToken: t => read(q.token.get(String(t))), byCoupon: c => read(q.coupon.get(String(c))), all: () => q.all.all(now() - 90 * DAY).map(read), save: o => q.save.run(o.id, o.token, now(), JSON.stringify(o)) };
 
+  // 개인정보 처리방침에 적은 보관 기간: 결제하지 않은 주문과 문의는 90일, 결제한 주문은 5년
+  const old = [db.prepare("DELETE FROM orders WHERE updated<? AND json_extract(body,'$.payment') IS NULL"), db.prepare('DELETE FROM orders WHERE updated<?')];
+  const tidy = () => { old[0].run(now() - 90 * DAY); old[1].run(now() - 5 * 366 * DAY); };
+  tidy();
+
   const guests = new Map(), shops = new Set();
   const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
   const core = createCore({
@@ -117,7 +122,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   }
 
   async function handle(req, res) {
-    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY'); if (demo) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY'); if (demo || clientKey.startsWith('test_')) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     if (https) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const url = new URL(req.url, 'http://x');
     try {
@@ -134,7 +139,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
         } catch (e) { return go(res, `/?pay=${encodeURIComponent(e.status ? e.message : '결제를 확인하지 못했습니다. 잠시 뒤 주문 상태를 봐 주세요.')}`); }
       }
       if (url.pathname === '/pay/fail') return go(res, `/?pay=${encodeURIComponent(String(url.searchParams.get('message') || '결제를 마치지 않았습니다.').slice(0, 200))}`);
-      const name = { '/': '/index.html', '/shop': '/shop.html' }[url.pathname] || decodeURIComponent(url.pathname), full = path.join(PUBLIC, path.normalize(name));
+      const name = { '/': '/index.html', '/shop': '/shop.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/refund': '/refund.html' }[url.pathname] || decodeURIComponent(url.pathname), full = path.join(PUBLIC, path.normalize(name));
       if (!full.startsWith(PUBLIC + path.sep) || !TYPES[path.extname(full)]) throw new Stop('찾을 수 없습니다.', 404);
       const data = await readFile(full).catch(() => { throw new Stop('찾을 수 없습니다.', 404); });
       res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)], 'Cache-Control': /^\/(font|img)\//.test(name) ? 'public, max-age=604800' : 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : data);
@@ -145,9 +150,9 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     }
   }
   const server = http.createServer(handle);
-  const timers = [setInterval(core.tick, 60000), setInterval(() => { for (const set of [shops, ...guests.values()]) for (const r of set) r.write(': \n\n'); for (const [k, h] of hits) if (h.until < now()) hits.delete(k); }, 25000)];
+  const timers = [setInterval(core.tick, 60000), setInterval(tidy, 6 * 3600000), setInterval(() => { for (const set of [shops, ...guests.values()]) for (const r of set) r.write(': \n\n'); for (const [k, h] of hits) if (h.until < now()) hits.delete(k); }, 25000)];
   for (const t of timers) t.unref();
-  return { server, core, store, close: () => { timers.forEach(clearInterval); server.closeAllConnections(); return new Promise(r => server.close(() => { db.close(); r(); })); } };
+  return { server, core, store, tidy, close: () => { timers.forEach(clearInterval); server.closeAllConnections(); return new Promise(r => server.close(() => { db.close(); r(); })); } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

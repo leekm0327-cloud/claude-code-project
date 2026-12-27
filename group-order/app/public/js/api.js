@@ -5,9 +5,9 @@ const call = async (path, { body, token } = {}) => {
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || '처리하지 못했습니다. 잠시 뒤 다시 해 주세요.'), { status: r.status }); return j;
 };
 const listen = (path, cb, again) => { const s = new EventSource('/api/' + path); let lost = false; s.onmessage = e => cb(JSON.parse(e.data)); s.onerror = () => { lost = true; }; s.onopen = () => { if (lost) { lost = false; again?.(); } }; return () => s.close(); };
-// 체험 모드로 켠 서버에서는 진짜 주문으로 오해하지 않도록 맨 위에 알립니다.
-const demoBar = () => { if (document.querySelector('.demo')) return; const p = document.createElement('p'); p.className = 'demo'; p.textContent = '체험용입니다. 접수와 결제가 실제로 되지 않으니 실제 연락처는 적지 말아 주세요.'; document.body.prepend(p); };
-export const config = async () => { const c = await call('config'); skew = c.now - Date.now(); if (c.demo) demoBar(); return c; };
+// 체험 모드나 토스 시험 키로 켠 서버에서는 진짜 주문으로 오해하지 않도록 맨 위에 알립니다.
+const demoBar = msg => { if (document.querySelector('.demo')) return; const p = document.createElement('p'); p.className = 'demo'; p.textContent = msg; document.body.prepend(p); };
+export const config = async () => { const c = await call('config'); skew = c.now - Date.now(); if (c.demo) demoBar('체험용입니다. 접수와 결제가 실제로 되지 않으니 실제 연락처는 적지 말아 주세요.'); else if (c.clientKey.startsWith('test_')) demoBar('문 열기 전 시험 운영 중입니다. 결제하셔도 돈이 나가지 않고 메뉴도 준비되지 않습니다.'); return c; };
 const now = () => Date.now() + skew;
 const script = (src, has, fail) => new Promise((ok, no) => { if (has()) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(fail)); }; document.head.append(s); });
 // 카카오 우편번호 서비스. 키가 필요 없고, 손님이 고른 주소만 받아 옵니다.

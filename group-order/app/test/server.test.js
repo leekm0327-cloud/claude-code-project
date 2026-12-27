@@ -17,10 +17,10 @@ async function boot(extra = {}) {
   });
   await new Promise(r => fake.listen(0, r));
   const env = { SHOP_PASSWORD: PW, DB_FILE: ':memory:', TOSS_CLIENT_KEY: 'test_ck_x', TOSS_SECRET_KEY: 'test_sk_x', TOSS_API: `http://localhost:${fake.address().port}`, ...extra };
-  const app = createApp(env, { now: () => at('2027-01-13', '08:00') }); await new Promise(r => app.server.listen(0, r));
+  const clock = { t: at('2027-01-13', '08:00') }, app = createApp(env, { now: () => clock.t }); await new Promise(r => app.server.listen(0, r));
   const base = `http://localhost:${app.server.address().port}`;
   const f = async (p, o = {}) => { const r = await fetch(base + p, { redirect: 'manual', ...o, body: o.body && JSON.stringify(o.body), method: o.body ? 'POST' : 'GET', headers: { ...(o.body && { 'content-type': 'application/json' }), ...o.headers } }); return { s: r.status, h: r.headers, j: await r.json().catch(() => null) }; };
-  return { f, base, calls, paid, app, end: async () => { await app.close(); fake.closeAllConnections(); fake.close(); } };
+  return { f, base, clock, calls, paid, app, end: async () => { await app.close(); fake.closeAllConnections(); fake.close(); } };
 }
 const order = { way: 'pickup', date: '2027-01-13', time: '15:00', qty: { 'ame-ice-cotton': 20 }, name: '홍길동', phone: '01000000000', proof: '카드 영수증' };
 
@@ -62,4 +62,15 @@ test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', as
 
 test('포스 확인은 매장만 볼 수 있고, 연결 전에는 그렇게 알린다', async () => { const x = await boot(); try { a.equal((await x.f('/api/shop/pos')).s, 401); const cookie = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0]; a.deepEqual((await x.f('/api/shop/pos', { headers: { cookie } })).j, { on: false }); } finally { await x.end(); } });
 
-test('체험 모드는 검색에 나오지 않게 한다', async () => { const x = await boot({ DEMO: '1', TOSS_CLIENT_KEY: '', TOSS_SECRET_KEY: '' }), y = await boot(); try { a.match((await x.f('/api/config')).h.get('x-robots-tag'), /noindex/); a.equal((await y.f('/api/config')).h.get('x-robots-tag'), null); } finally { await x.end(); await y.end(); } });
+test('체험 모드와 시험 키는 검색에 나오지 않게 한다', async () => { const x = await boot({ DEMO: '1', TOSS_CLIENT_KEY: '', TOSS_SECRET_KEY: '' }), y = await boot({ TOSS_CLIENT_KEY: 'live_ck_x', TOSS_SECRET_KEY: 'live_sk_x' }), z = await boot(); try { for (const s of [x, z]) a.match((await s.f('/api/config')).h.get('x-robots-tag'), /noindex/); a.equal((await y.f('/api/config')).h.get('x-robots-tag'), null); } finally { for (const s of [x, y, z]) await s.end(); } });
+
+test('약관, 개인정보, 환불 화면이 열리고 주문 화면과 숫자가 같다', async () => { const x = await boot(); try {
+  for (const p of ['terms', 'privacy', 'refund']) { const r = await fetch(x.base + '/' + p); a.equal(r.status, 200); a.match(r.headers.get('content-type'), /html/); }
+  const refund = await (await fetch(x.base + '/refund')).text(); for (const n of ['20%', '30%', '40%', '12만원', '2시간 전', '오후 3시']) a.ok(refund.includes(n), n);
+} finally { await x.end(); } });
+test('결제하지 않은 주문은 90일, 결제한 주문은 5년 뒤에 지운다', async () => { const x = await boot(), D = 86400000, real = x.clock.t, to = d => { x.clock.t = real + d * D; x.app.tidy(); }; try {
+  const put = (id, payment) => x.app.store.save({ id, token: 't' + id, status: 'done', messages: [], payment });
+  put('A', null); put('B', { amount: 1, refunded: 0, refunds: [] });
+  to(89); a.ok(x.app.store.get('A')); to(91); a.equal(x.app.store.get('A'), undefined); a.ok(x.app.store.get('B'));
+  to(4.9 * 365); a.ok(x.app.store.get('B')); to(5.1 * 366); a.equal(x.app.store.get('B'), undefined);
+} finally { await x.end(); } });
