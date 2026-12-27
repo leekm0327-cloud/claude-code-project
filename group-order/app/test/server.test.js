@@ -22,7 +22,7 @@ async function boot(extra = {}) {
   const f = async (p, o = {}) => { const r = await fetch(base + p, { redirect: 'manual', ...o, body: o.body && JSON.stringify(o.body), method: o.body ? 'POST' : 'GET', headers: { ...(o.body && { 'content-type': 'application/json' }), ...o.headers } }); return { s: r.status, h: r.headers, j: await r.json().catch(() => null) }; };
   return { f, base, calls, paid, app, end: async () => { await app.close(); fake.closeAllConnections(); fake.close(); } };
 }
-const order = { way: 'pickup', date: '2027-01-13', time: '15:00', qty: { 'ame-ice': 20 }, name: '홍길동', phone: '01000000000', proof: '카드 영수증' };
+const order = { way: 'pickup', date: '2027-01-13', time: '15:00', qty: { 'ame-ice-cotton': 20 }, name: '홍길동', phone: '01000000000', proof: '카드 영수증' };
 
 test('주문, 결제, 매장 처리, 환불까지', async () => {
   const x = await boot(); try {

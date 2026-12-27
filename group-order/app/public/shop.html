@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>니트커피 주문</title><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@300;400;500;600;700&display=swap"><link rel="stylesheet" href="style.css"></head>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>니트커피 주문</title><link rel="stylesheet" href="style.css"></head>
 <body><div id="app"></div>
 <script type="module">
 import { config, shopApi } from './js/api.js';
@@ -8,7 +8,7 @@ import { logoSvg } from './js/logo.js';
 const app = document.getElementById('app');
 const print = html => { const b = document.createElement('div'); b.className = 'printing'; b.innerHTML = html; document.body.append(b); window.print(); b.remove(); };
 const start = () => mountShop(app, shopApi, { print });
-await config();
+shopApi.pos = (await config()).pos;
 try { await shopApi.list(); start(); } catch (e) {
   app.innerHTML = `<form class="login">${logoSvg('mark')}<div class="field"><label for="pw">매장 비밀번호</label><input id="pw" type="password" autocomplete="current-password" required></div><p class="bad" role="alert" hidden></p><button class="go">들어가기</button></form>`;
   app.querySelector('form').onsubmit = async ev => { ev.preventDefault(); try { await shopApi.login(app.querySelector('#pw').value); start(); } catch (x) { const p = app.querySelector('.bad'); p.textContent = x.message; p.hidden = false; } };

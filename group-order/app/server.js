@@ -7,10 +7,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCore, Stop } from './public/shared/core.js';
 import { dateOf } from './public/shared/rules.js';
+import { tidySettings } from './public/shared/menu.js';
 import { createToss } from './toss.js';
+import { createPlace } from './tossplace.js';
 
 const DAY = 86400000, PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 
 export function createApp(env = process.env, { now = Date.now } = {}) {
   const demo = env.DEMO === '1', clientKey = env.TOSS_CLIENT_KEY || '', secret = env.TOSS_SECRET_KEY || '';
@@ -21,9 +23,14 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const origin = (env.PUBLIC_URL || '').replace(/\/$/, ''), https = origin.startsWith('https:');
   const toss = secret ? createToss(secret, env.TOSS_API) : null;
 
+  const place = [env.TOSSPLACE_ACCESS_KEY, env.TOSSPLACE_SECRET_KEY, env.TOSSPLACE_MERCHANT_ID];
+  if (place.some(Boolean) && !(place.every(Boolean) && /^\d+$/.test(place[2]))) throw new Error('토스 포스 연결에는 TOSSPLACE_ACCESS_KEY, TOSSPLACE_SECRET_KEY, 숫자로 된 TOSSPLACE_MERCHANT_ID가 모두 필요합니다.');
+  const pos = place[0] ? createPlace({ accessKey: place[0], secretKey: place[1], merchantId: place[2], base: env.TOSSPLACE_API }) : null;
+
   const file = env.DB_FILE || './data/orders.db'; if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated)');
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated); CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');
+  let settings = tidySettings(JSON.parse(db.prepare('SELECT body FROM settings WHERE id=1').get()?.body || '{}'));
   const q = { id: db.prepare('SELECT body FROM orders WHERE id=?'), token: db.prepare('SELECT body FROM orders WHERE token=?'), all: db.prepare('SELECT body FROM orders WHERE updated>? ORDER BY updated DESC'),
     save: db.prepare('INSERT INTO orders VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated, body=excluded.body') };
   const read = r => r && JSON.parse(r.body);
@@ -32,7 +39,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const guests = new Map(), shops = new Set();
   const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
   const core = createCore({
-    store, now,
+    store, now, pos, settings: () => settings,
     pay: toss || { refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
     emit: o => { for (const r of guests.get(o.token) || []) send(r, core.forGuest(o)); for (const r of shops) send(r, o); },
     newId: () => { for (;;) { const id = `KN${dateOf(now()).slice(2).replaceAll('-', '')}-${randomBytes(3).toString('hex').toUpperCase()}`; if (!store.get(id)) return id; } },
@@ -65,7 +72,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     if (req.method === 'POST' && area !== 'webhook') { // 다른 사이트에서 대신 보내는 요청 막기
       const from = req.headers.origin; if (from && from !== (origin || `http://${req.headers.host}`)) throw new Stop('허용하지 않는 요청입니다.', 403);
     }
-    if (route === 'GET config') return json(res, { clientKey, demo, now: now() });
+    if (route === 'GET config') return json(res, { clientKey, demo, now: now(), settings, pos: !!pos });
     if (route === 'POST orders') { limit('o' + ip, 20, 600000); return json(res, core.forGuest(core.guest.order(await body(req)))); }
     if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
     if (area === 'mine') {
@@ -92,6 +99,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (req.method === 'POST' && a === 'logout') { sessions.delete(cookie(req)); return json(res, { ok: true }); }
       if (req.method === 'GET' && a === 'orders') return json(res, core.shop.list());
       if (req.method === 'GET' && a === 'live') return stream(req, res, shops);
+      if (req.method === 'POST' && a === 'settings') { settings = tidySettings(await body(req)); db.prepare('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body').run(JSON.stringify(settings)); return json(res, settings); }
       if (req.method === 'POST' && a === 'orders' && b) {
         const x = await body(req);
         return json(res, x.action === 'see' ? core.shop.see(b) : x.action === 'say' ? core.shop.say(b, x.text) : await core.shop.act(b, x.action, x));
@@ -121,7 +129,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       const name = { '/': '/index.html', '/shop': '/shop.html' }[url.pathname] || decodeURIComponent(url.pathname), full = path.join(PUBLIC, path.normalize(name));
       if (!full.startsWith(PUBLIC + path.sep) || !TYPES[path.extname(full)]) throw new Stop('찾을 수 없습니다.', 404);
       const data = await readFile(full).catch(() => { throw new Stop('찾을 수 없습니다.', 404); });
-      res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)], 'Cache-Control': name.startsWith('/vendor/') ? 'public, max-age=604800' : 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : data);
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)], 'Cache-Control': /^\/(font|img)\//.test(name) ? 'public, max-age=604800' : 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : data);
     } catch (e) {
       const status = e.status || (e instanceof URIError ? 400 : 500); if (status === 500) console.error(e);
       if (res.headersSent) return res.end();

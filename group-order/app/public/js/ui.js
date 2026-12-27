@@ -18,3 +18,4 @@ export function chat(host, { me, send, quick = [] }) {
     if (messages.length !== shown) { shown = messages.length; log.scrollTop = log.scrollHeight; }
   } };
 }
+export const keep = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch { return null; } };

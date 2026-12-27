@@ -1,16 +1,17 @@
 import * as R from '../shared/rules.js';
 import { STATUS, LIVE } from '../shared/core.js';
+import { BEANS } from '../shared/menu.js';
 import { logoSvg } from './logo.js';
 import { esc, $$, chat, tel } from './ui.js';
 
 const won = R.won, MAKE = 0.5, WRAP = 10, WALK = 10; // 한 잔 30초(30잔 15분), 포장과 이동은 10분씩으로 잡은 어림값
 const unread = o => o.messages.slice(o.seenShop).filter(m => m.from === 'guest').length;
 const when = o => R.at(o.date, o.time), startAt = o => when(o) - (o.cups * MAKE + WRAP + (o.way === 'delivery' ? WALK : 0)) * 60000;
-export const slip = o => `<div class="slip"><h3>${R.say(when(o))}</h3><p>${o.way === 'delivery' ? `배달, ${esc(o.addr)}` : '매장 픽업'}</p><hr><ul>${o.lines.map(l => `<li><span>${esc(l.label)}</span><span>${l.qty}</span></li>`).join('')}</ul>${o.memo ? `<hr><p>요청: ${esc(o.memo)}</p>` : ''}<hr><p>${esc(o.name)} ${tel(o.phone)}\n${won(o.total)} ${o.payment ? '결제 완료' : '결제 전'}\n증빙: ${esc(o.proof)}\n${esc(o.id)}</p></div>`;
+export const slip = o => `<div class="slip"><h3>${R.say(when(o))}</h3><p>${o.way === 'delivery' ? `배달, ${esc(o.addr)}` : '매장 픽업'}</p><hr><ul>${o.lines.map(l => `<li><span>${esc(l.label)}</span><span>${l.qty}</span></li>`).join('')}</ul>${o.receive || o.requests?.length || o.memo ? `<hr><p>${esc([o.receive && `받는 모습: ${o.receive}`, ...(o.requests || []), o.memo].filter(Boolean).join('\n'))}</p>` : ''}<hr><p>${esc(o.name)} ${tel(o.phone)}\n${won(o.total)} ${o.payment ? '결제 완료' : '결제 전'}\n증빙: ${esc(o.proof)}\n${esc(o.id)}</p></div>`;
 
 export function mountShop(root, api, { state = {}, print = null } = {}) {
   let orders = new Map(), talk = null, seenPaid = null, form = '';
-  root.innerHTML = `<div class="shop"><nav class="list" aria-label="주문 목록"><header>${logoSvg('mark')}<span class="sub" data-day></span></header><div data-rows></div>${print ? '<label class="set"><input type="checkbox" data-auto>확정되면 주문서 자동 출력</label>' : ''}</nav><main class="det"></main></div>`;
+  root.innerHTML = `<div class="shop"><nav class="list" aria-label="주문 목록"><header>${logoSvg('mark')}<span class="sub" data-day></span><button class="link" data-set>설정</button></header><div data-rows></div>${print ? '<label class="set"><input type="checkbox" data-auto>확정되면 주문서 자동 출력</label>' : ''}</nav><main class="det"></main></div>`;
   const shell = $$(root, '.shop'), det = $$(root, '.det'), cur = () => orders.get(state.id), auto = $$(root, '[data-auto]');
   if (auto) { try { auto.checked = localStorage.getItem('auto') === '1'; } catch {} auto.onchange = () => { try { localStorage.setItem('auto', auto.checked ? '1' : '0'); } catch {} }; }
 
@@ -36,18 +37,24 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
   };
   let shownId = null;
   function detail(force) {
-    const o = cur(); shell.classList.toggle('open', !!o);
+    const o = cur(); shell.classList.toggle('open', !!o || state.id === 'set');
+    if (!o && state.id === 'set') return settings();
     if (!o) { shownId = null; det.innerHTML = '<p class="empty">왼쪽에서 주문을 고르세요.</p>'; return; }
     if (force || shownId !== o.id) {
       shownId = o.id; form = '';
-      det.innerHTML = `<div><button class="link back" data-back>목록으로</button><h1 data-h></h1><p class="sub" data-s></p></div><div><div class="acts" data-acts></div><form class="ask" data-form hidden style="margin-top:12px"></form><p class="bad" role="alert" data-err hidden></p></div><div class="two"><section><h2 style="margin-bottom:14px">손님과 이야기하기</h2><div data-chat></div></section><section data-paper><h2 style="margin-bottom:14px">주문서</h2><div data-slip></div>${print ? '<button class="alt" data-print style="margin-top:14px">출력하기</button>' : ''}</section></div>`;
+      det.innerHTML = `<div><button class="link back" data-back>목록으로</button><h1 data-h></h1><p class="sub" data-s></p></div><div><div class="acts" data-acts></div><p class="sub" style="margin-top:12px"><span data-pos></span> <button class="link" data-posgo data-act="pos">지금 넣기</button></p><form class="ask" data-form hidden style="margin-top:12px"></form><p class="bad" role="alert" data-err hidden></p></div><div class="two"><section><h2 style="margin-bottom:14px">손님과 이야기하기</h2><div data-chat></div></section><section data-paper><h2 style="margin-bottom:14px">주문서</h2><div data-slip></div>${print ? '<button class="alt" data-print style="margin-top:14px">출력하기</button>' : ''}</section></div>`;
       talk = chat($$(det, '[data-chat]'), { me: 'shop', quick: ['확인하고 바로 말씀드리겠습니다.', '몇 층으로 가져다드리면 될까요?', '5분 뒤 도착합니다.'], send: async t => take(await api.say(o.id, t)) });
       }
     if (unread(o) && root.offsetParent !== null && !document.hidden) api.see(o.id).then(take, () => {});
     const q = s => $$(det, s), has = !!o.lines;
     q('[data-h]').textContent = has ? `${R.say(when(o))} ${o.way === 'delivery' ? '배달' : '픽업'}` : '주문 전 문의'; q('[data-s]').textContent = [has && `${o.name} ${tel(o.phone)}`, STATUS[o.status], o.status === 'review' && `확인할 것: ${o.why.join(', ')}`, o.status === 'paid' && `${R.timeOf(startAt(o))}에 만들기 시작하면 맞습니다`, o.biz && `사업자번호 ${o.biz.no}, ${o.biz.email}`, o.payment?.refunded && `환불 ${won(o.payment.refunded)}`].filter(Boolean).join('. ');
-    q('[data-acts]').innerHTML = acts(o); q('[data-paper]').hidden = !has; talk.set(o.messages);
+    q('[data-acts]').innerHTML = acts(o); q('[data-pos]').textContent = posText(o); q('[data-posgo]').hidden = !(api.pos && o.payment && LIVE.includes(o.status) && !o.pos?.id); q('[data-paper]').hidden = !has; talk.set(o.messages);
     if (has) q('[data-slip]').innerHTML = slip(o);
+  }
+  const posText = o => !o.payment || !api.pos ? '' : o.pos?.cancelled ? '토스 포스에서도 취소했습니다.' : o.pos?.id ? (o.payment.refunded ? '토스 포스에 넣은 뒤 일부를 환불했습니다. 포스 매출은 직접 맞춰 주세요.' : '토스 포스에 넣고 주문서를 뽑았습니다.') : o.pos?.error ? `토스 포스에 넣지 못했습니다: ${o.pos.error}. 자동으로 다시 시도합니다.` : LIVE.includes(o.status) ? '토스 포스에는 받는 날 문 여는 시간에 자동으로 들어갑니다.' : '';
+  async function settings() {
+    if (shownId === 'set') return; shownId = 'set'; const s = await api.settings(); if (state.id !== 'set') return;
+    det.innerHTML = `<div><button class="link back" data-back>목록으로</button><h1>설정</h1></div><form class="conf" data-conf><section><h2>원두</h2>${BEANS.map(b => `<div class="cb"><label class="set"><input type="checkbox" name="on-${b.id}" ${s.beans[b.id].on ? 'checked' : ''}>${b.name}</label><div class="field"><label for="x-${b.id}">한 잔에 더 받을 금액</label><input id="x-${b.id}" name="ex-${b.id}" inputmode="numeric" value="${s.beans[b.id].extra}"></div></div>`).join('')}</section><section><h2>미리 저장해 둔 요청</h2><div class="field"><label for="x-req">한 줄에 하나씩, 12개까지</label><textarea id="x-req" name="requests" rows="8">${esc(s.requests.join('\n'))}</textarea></div></section><section><h2>받으실 모습</h2><div class="field"><label for="x-rec">한 줄에 하나씩, 4개까지. 비워 두면 손님에게 보이지 않습니다</label><textarea id="x-rec" name="receive" rows="4">${esc(s.receive.join('\n'))}</textarea></div></section><div class="acts"><button class="go">저장하기</button><p data-saved role="status"></p></div></form>`;
   }
   function take(o) { orders.set(o.id, o); rows(); if (o.id === state.id) detail(); }
   function live(o) { const old = orders.get(o.id), fresh = unread(o) > (old ? unread(old) : 0) || (o.status === 'review' && old?.status !== 'review'); const sheet = o.status === 'paid' && o.payment && !seenPaid.has(o.id); if (o.payment) seenPaid.add(o.id); take(o); if (sheet && auto?.checked) print(slip(o)); if (fresh || sheet) beep(); }
@@ -56,13 +63,14 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
   const run = async (action, arg) => { const er = $$(det, '[data-err]'); try { const o = await api.act(state.id, action, arg); form = ''; $$(det, '[data-form]').hidden = true; er.hidden = true; take(o); } catch (e) { er.textContent = e.message; er.hidden = false; } };
   root.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-    if (d.id) { state.id = d.id; rows(); detail(true); if (innerWidth <= 900) scrollTo(0, 0); }
+    if ('set' in d) { state.id = 'set'; rows(); detail(); if (innerWidth <= 900) scrollTo(0, 0); }
+    else if (d.id) { state.id = d.id; rows(); detail(true); if (innerWidth <= 900) scrollTo(0, 0); }
     else if ('back' in d) { state.id = null; rows(); detail(); }
     else if (d.act) { const f = $$(det, '[data-form]'); if (FORMS[d.act]) { if (form === d.act) { form = ''; f.hidden = true; } else { form = d.act; f.innerHTML = FORMS[d.act](cur()); f.hidden = false; } } else { b.disabled = true; await run(d.act); } }
     else if ('print' in d) print(slip(cur()));
   });
   root.addEventListener('change', e => { if (e.target.name === 'date') $$(det, '#s-time').innerHTML = R.slots(e.target.value).map(x => `<option>${x}</option>`).join(''); });
-  root.addEventListener('submit', e => { if (!e.target.matches('[data-form]')) return; e.preventDefault(); const x = Object.fromEntries(new FormData(e.target)); if (x.amount) x.amount = Number(String(x.amount).replace(/\D/g, '')); run(form, x); });
+  root.addEventListener('submit', async e => { if (e.target.matches('[data-conf]')) { e.preventDefault(); const x = new FormData(e.target), p = $$(det, '[data-saved]'); try { await api.saveSettings({ beans: Object.fromEntries(BEANS.map(b => [b.id, { on: x.has('on-' + b.id), extra: Number(String(x.get('ex-' + b.id)).replace(/\D/g, '')) }])), requests: x.get('requests').split('\n'), receive: x.get('receive').split('\n') }); shownId = null; await settings(); $$(det, '[data-saved]').textContent = '저장했습니다. 새 주문부터 적용됩니다.'; } catch (er) { p.textContent = er.message; } return; } if (!e.target.matches('[data-form]')) return; e.preventDefault(); const x = Object.fromEntries(new FormData(e.target)); if (x.amount) x.amount = Number(String(x.amount).replace(/\D/g, '')); run(form, x); });
   const load = async () => { const list = await api.list(); orders = new Map(list.map(o => [o.id, o])); seenPaid ||= new Set(list.filter(o => o.payment).map(o => o.id)); rows(); detail(); };
   load().then(() => api.watch(live, load)); setInterval(rows, 60000);
   document.addEventListener('visibilitychange', () => detail());
