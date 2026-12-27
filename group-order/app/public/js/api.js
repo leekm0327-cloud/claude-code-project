@@ -7,13 +7,23 @@ const call = async (path, { body, token } = {}) => {
 const listen = (path, cb, again) => { const s = new EventSource('/api/' + path); let lost = false; s.onmessage = e => cb(JSON.parse(e.data)); s.onerror = () => { lost = true; }; s.onopen = () => { if (lost) { lost = false; again?.(); } }; return () => s.close(); };
 export const config = async () => { const c = await call('config'); skew = c.now - Date.now(); return c; };
 const now = () => Date.now() + skew;
-const script = src => new Promise((ok, no) => { if (window.TossPayments) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('결제창을 불러오지 못했습니다. 다시 눌러 주세요.')); document.head.append(s); });
+const script = (src, has, fail) => new Promise((ok, no) => { if (has()) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(fail)); }; document.head.append(s); });
+// 카카오 우편번호 서비스. 키가 필요 없고, 손님이 고른 주소만 받아 옵니다.
+async function findAddress(host, done) {
+  await script('https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js', () => window.kakao?.Postcode, '주소 찾기를 열지 못했습니다. 주소를 직접 적어 주세요.');
+  host.textContent = '';
+  new window.kakao.Postcode({
+    oncomplete: d => done((d.roadAddress || d.autoRoadAddress || d.jibunAddress) + (d.buildingName ? ` (${d.buildingName})` : '')),
+    onresize: s => { host.style.height = s.height + 'px'; }, width: '100%', height: '100%', maxSuggestItems: 5,
+  }).embed(host);
+}
 export const guestApi = cfg => ({
+  findAddress,
   now, settings: () => cfg.settings, order: x => call('orders', { body: x }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), review: (token, x) => call('mine/review', { token, body: x }), coupon: code => call('coupon', { body: { code } }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
   async pay(o, method) {
     if (cfg.demo) return call('mine/demo-pay', { token: o.token, body: {} });
     if (!cfg.clientKey) throw new Error('온라인 결제를 준비하고 있습니다. 아래 채팅으로 알려 주시면 안내해 드리겠습니다.');
-    await script('https://js.tosspayments.com/v2/standard');
+    await script('https://js.tosspayments.com/v2/standard', () => window.TossPayments, '결제창을 불러오지 못했습니다. 다시 눌러 주세요.');
     const extra = method === 'TRANSFER' ? { transfer: { cashReceipt: { type: o.proof === '현금영수증' ? '소득공제' : '미발행' }, useEscrow: false } } : {}, p = window.TossPayments(cfg.clientKey).payment({ customerKey: window.TossPayments.ANONYMOUS }), first = o.lines[0].label;
     try { await p.requestPayment({ method, ...extra, amount: { currency: 'KRW', value: o.total }, orderId: o.id, orderName: o.lines.length > 1 ? `${first} 외 ${o.lines.length - 1}가지` : first, customerName: o.name, successUrl: location.origin + '/pay/success', failUrl: location.origin + '/pay/fail' }); }
     catch (e) { throw new Error(e.code === 'USER_CANCEL' ? '결제를 마치지 않았습니다. 다시 누르시면 이어집니다.' : e.message || '결제창을 열지 못했습니다.'); }

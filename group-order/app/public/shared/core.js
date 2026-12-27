@@ -85,7 +85,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     if (r.problems.length) stop(r.problems[0].text);
     const name = text(input.name, 40, '성함') || stop('성함을 적어 주세요.');
     const phone = text(input.phone, 20, '휴대전화').replace(/\D/g, ''); if (!phoneOk(phone)) stop('휴대전화 번호를 끝까지 적어 주세요.');
-    const addr = input.way === 'delivery' ? text(input.addr, 120, '주소') || stop('배달받으실 곳을 적어 주세요.') : '';
+    const addr = input.way === 'delivery' ? text(input.addr, 160, '주소') || stop('배달받으실 곳을 적어 주세요.') : '';
     const proof = PROOFS.includes(input.proof) ? input.proof : stop('필요한 증빙을 골라 주세요.');
     const requests = set.requests.filter(x => Array.isArray(input.requests) && input.requests.includes(x));
     const receive = set.receive.length ? (set.receive.includes(input.receive) ? input.receive : stop('받으실 모습을 골라 주세요.')) : '';
