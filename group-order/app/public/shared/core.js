@@ -1,5 +1,5 @@
 // 주문 한 건의 처음부터 끝까지. 서버와 체험판이 같은 코드를 씁니다.
-// store: get(id) byToken(t) save(o) all()   pay: refund(order, amount, reason)   emit(order, text): 바뀐 내용 알림
+// store: get(id) byToken(t) save(o) all()   pay: refund(order, amount, reason) about(ref, key, amount)   emit(order, text): 바뀐 내용 알림
 import { RULES, phoneOk, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf } from './rules.js';
 import { toLines, tidySettings } from './menu.js';
 
@@ -61,12 +61,15 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     return { rate, fee, refund: paid - fee };
   }
   const noShowAt = o => o.desserts ? at(o.date, hoursOf(o.date)[1]) : when(o) + RULES.noShowMin * MINUTE;
-  async function giveBack(o, amount, reason) {
+  // to: 돌려준 뒤 바뀔 상태. 결제사가 돌려주지 못하면 owed에 남겨 매장이 이어서 처리합니다.
+  async function giveBack(o, amount, reason, to = null) {
     if (!o.payment || amount <= 0) return;
-    await pay.refund(o, amount, reason);
-    o.payment.refunded += amount;
-    o.payment.refunds.push({ amount, reason, at: now() });
+    try { await pay.refund(o, amount, reason); }
+    catch (e) { o.owed = { amount, reason, to, at: now(), error: e.message }; store.save(o); emit(o); throw e; }
+    gaveBack(o, amount, reason);
   }
+  const gaveBack = (o, amount, reason) => { o.payment.refunded += amount; o.payment.refunds.push({ amount, reason, at: now() }); delete o.owed; };
+  const settled = o => { if (o.hold) stop('결제 결과를 확인하고 있습니다. 잠시만 기다려 주세요.', 409); if (o.owed) stop('환불을 확인하고 있습니다. 매장에서 이곳으로 알려 드리겠습니다.', 409); };
 
   // 쿠폰은 그것을 받은 주문 안에 들어 있습니다. 쓴 주문이 돈을 다 돌려받고 끝나면 다시 쓸 수 있습니다.
   const back = o => !o || (['cancelled', 'expired'].includes(o.status) && (!o.payment || o.payment.refunded >= o.payment.amount));
@@ -120,6 +123,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
       if (FAQ[body]) { add(o, 'system', FAQ[body]); if (o.messages.length - o.seenShop === 2) o.seenShop = o.messages.length; }
       store.save(o); emit(o); return o;
     },
+    toPay(token) { const o = mine(token); need(o, 'pay'); settled(o); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
     see(token) { const o = mine(token); if (o.seenGuest !== o.messages.length) { o.seenGuest = o.messages.length; store.save(o); emit(o); } return o; },
     quote: token => quote(mine(token)),
     coupon: code => { const { c } = coupon(code); return { code: c.code, amount: c.amount, min: c.min, until: c.until }; },
@@ -135,9 +139,9 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     cancel: token => cancelMine(token).then(kick),
   };
   const cancelMine = token => lock(mine(token).id, async () => {
-      const o = mine(token); need(o, 'review', 'pay', 'paid', 'making');
+      const o = mine(token); need(o, 'review', 'pay', 'paid', 'making'); settled(o);
       if (o.payment && now() > when(o)) stop('받으실 시간이 지났습니다. 채팅이나 전화로 알려 주세요.', 409);
-      const q = quote(o); await giveBack(o, q.refund, '손님 취소');
+      const q = quote(o); await giveBack(o, q.refund, '손님 취소', 'cancelled').catch(() => stop('환불을 바로 처리하지 못했습니다. 매장에서 확인하고 이곳으로 알려 드리겠습니다.', 502));
       o.status = 'cancelled';
       tell(o, !o.payment ? '주문을 취소했습니다.' : q.fee ? `주문을 취소했습니다. ${won(q.fee)}을 빼고 ${won(q.refund)}을 환불합니다.` : `주문을 취소했습니다. ${won(q.refund)} 전액을 환불합니다.`);
       return o;
@@ -155,31 +159,20 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
   });
   const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); return o; };
   const confirmPayment = (...x) => settle(...x).then(kick);
-  const settle = (id, amount, paymentKey, approve) => lock(find(id).id, async () => {
+  // ref: 결제창을 열 때마다 새로 붙인 번호. 승인을 요청하기 전에 hold를 남겨, 답을 못 받거나 서버가 꺼져도 두 번 결제되지 않게 합니다.
+  const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
+  const settle = (id, amount, ref, approve) => lock(find(id).id, async () => {
     const o = find(id);
-    if (o.payment?.key === paymentKey) return o;
-    need(o, 'pay');
+    if (o.payment?.ref === ref) return o;
+    need(o, 'pay'); settled(o);
     if (amount !== o.total) stop('결제 금액이 주문 금액과 다릅니다.');
     if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409);
-    const p = await approve(o);
-    o.payment = { key: paymentKey, amount, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] };
-    o.status = 'paid';
-    tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`);
-    return o;
-  });
-
-  // 결제사에서 직접 확인한 결과로 맞춥니다. 돈이 이미 나갔다면 시한이 지났어도 기록합니다.
-  const sync = (id, p) => lock(find(id).id, async () => {
-    const o = find(id);
-    if (!o.payment && p.status === 'DONE' && p.amount === o.total) {
-      o.payment = { key: p.key, amount: p.amount, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] };
-      if (['pay', 'expired'].includes(o.status) && now() < when(o)) { o.status = 'paid'; tell(o, `결제를 확인했습니다. 주문이 확정되었습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); }
-      else { await giveBack(o, p.amount, '취소된 주문의 결제'); tell(o, `취소된 주문에 들어온 결제 ${won(p.amount)}을 전액 환불합니다.`); }
-    } else if (o.payment?.key === p.key && p.refunded > o.payment.refunded) {
-      const more = p.refunded - o.payment.refunded; o.payment.refunded = p.refunded; o.payment.refunds.push({ amount: more, reason: '결제사에서 환불', at: now() });
-      tell(o, `${won(more)}을 환불했습니다.`);
+    o.hold = { ref, at: now() }; store.save(o);
+    let p; try { p = await approve(o); } catch (e) {
+      if (!e.unknown) { delete o.hold; store.save(o); throw e; }
+      tell(o, '결제 결과를 확인하고 있습니다. 다시 결제하지 마시고 잠시만 기다려 주세요. 매장에서 확인하고 이곳으로 알려 드리겠습니다.'); stop('결제 결과를 확인하고 있습니다. 다시 결제하지 마시고 잠시만 기다려 주세요.', 502);
     }
-    return o;
+    return record(o, ref, p);
   });
 
   const shop = {
@@ -189,8 +182,17 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     act: (id, action, arg) => action === 'pos' ? syncPos(id, true) : act(id, action, arg).then(kick),
   };
   const act = (id, action, arg = {}) => lock(id, async () => {
-      const o = find(id), move = (from, to, msg) => { need(o, ...from); o.status = to; tell(o, msg); };
-      if (action === 'approve') {
+      const o = find(id); if (!['paidyes', 'paidno', 'regive', 'gaveback', 'proof'].includes(action)) { if (o.hold) stop('결제가 되었는지 먼저 확인해 주세요.', 409); if (o.owed) stop('환불을 먼저 마쳐 주세요.', 409); }
+      const move = (from, to, msg) => { need(o, ...from); o.status = to; tell(o, msg); };
+      if (action === 'paidyes' || action === 'paidno') { // 승인 결과를 받지 못한 주문. 매장이 KCP 파트너관리자에서 보고 답합니다.
+        need(o, 'pay'); if (!o.hold) stop('확인할 결제가 없습니다.', 409);
+        if (action === 'paidyes') { const key = String(arg.key ?? '').replace(/\D/g, ''); if (key.length !== 14) stop('KCP 거래번호 14자리를 적어 주세요.'); return record(o, o.hold.ref, { key, ...pay.about?.(o.hold.ref, key, o.total) }); }
+        delete o.hold; tell(o, '결제되지 않은 것을 확인했습니다. 다시 결제해 주세요.');
+      } else if (action === 'regive' || action === 'gaveback') { // 다시 환불하기, 직접 환불함
+        const w = o.owed || stop('돌려드릴 돈이 없습니다.', 409); if (action === 'regive') await giveBack(o, w.amount, w.reason, w.to); else gaveBack(o, w.amount, w.reason);
+        if (w.to) o.status = w.to; else if (o.payment.refunded === o.payment.amount && o.status !== 'done') o.status = 'cancelled';
+        tell(o, `${won(w.amount)}을 환불했습니다.${w.to === 'cancelled' ? ' 주문은 취소되었습니다.' : ''}`);
+      } else if (action === 'approve') {
         need(o, 'review');
         if (now() > o.deadline) { if (now() > when(o) - HOUR) stop('받으실 시간이 너무 가깝습니다. 시간을 바꿔 주세요.'); o.deadline = when(o) - HOUR; } // 매장이 받겠다고 한 주문
         askPay(o);
@@ -212,7 +214,7 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
         if (o.way === 'delivery') stop('배달 주문은 손님과 이야기해 정해 주세요.');
         if (now() < noShowAt(o)) stop(`${say(noShowAt(o))}까지 기다려야 합니다.`);
         const fee = Math.min(o.payment.amount - o.payment.refunded, Math.floor(o.total * RULES.fees.noShow)), back = o.payment.amount - o.payment.refunded - fee;
-        await giveBack(o, back, '찾아가지 않음'); o.status = 'noshow'; tell(o, `약속한 시간까지 찾아가지 않으셔서 ${won(fee)}을 빼고 ${won(back)}을 환불합니다.`);
+        await giveBack(o, back, '찾아가지 않음', 'noshow'); o.status = 'noshow'; tell(o, `약속한 시간까지 찾아가지 않으셔서 ${won(fee)}을 빼고 ${won(back)}을 환불합니다.`);
       } else if (action === 'refund') { // 우리 실수. 일부 또는 전부
         const amount = Number(arg.amount), reason = text(arg.reason, 200, '이유') || stop('환불 이유를 적어 주세요.');
         need(o, ...LIVE, 'done');
@@ -231,11 +233,11 @@ export function createCore({ store, pay, pos = null, settings = () => tidySettin
     for (const o of store.all()) {
       if (locks.has(o.id)) continue;
       kick(o);
-      if (o.status === 'pay' && t > o.deadline) { o.status = 'expired'; tell(o, '결제 시한이 지나 주문을 확정하지 못했습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
+      if (o.status === 'pay' && !o.hold && t > o.deadline) { o.status = 'expired'; tell(o, '결제 시한이 지나 주문을 확정하지 못했습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
       if (o.status === 'ready' && o.way === 'pickup' && !o.reminded && t >= when(o) + 10 * MINUTE) { o.reminded = true; tell(o, `주문하신 메뉴가 준비되어 있습니다. ${say(noShowAt(o))}까지 보관합니다. 늦으시면 이곳에 알려 주세요.`); }
     }
   }
   // 손님에게 보내도 되는 값만 고릅니다.
-  const forGuest = o => { const { why, seenShop, proofDone, pos: _, payment, ...x } = o; return { ...x, payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
-  return { guest, shop, confirmPayment, sync, tick, quote, noShowAt, forGuest };
+  const forGuest = o => { const { why, seenShop, proofDone, pos: _, payment, hold, owed, ...x } = o; return { ...x, checking: !!hold, payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
+  return { guest, shop, confirmPayment, tick, quote, noShowAt, forGuest };
 }

@@ -8,20 +8,20 @@ import { fileURLToPath } from 'node:url';
 import { createCore, couponCode, Stop } from './public/shared/core.js';
 import { dateOf } from './public/shared/rules.js';
 import { tidySettings, settingsProblem } from './public/shared/menu.js';
-import { createToss } from './toss.js';
+import { createKcp } from './kcp.js';
 import { createPlace } from './tossplace.js';
 
 const DAY = 86400000, PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
 
 export function createApp(env = process.env, { now = Date.now } = {}) {
-  const demo = env.DEMO === '1', clientKey = env.TOSS_CLIENT_KEY || '', secret = env.TOSS_SECRET_KEY || '';
+  const demo = env.DEMO === '1', keys = [env.KCP_SITE_CODE, env.KCP_CERT, env.KCP_KEY, env.KCP_KEY_PASSWORD];
   if (!env.SHOP_PASSWORD || env.SHOP_PASSWORD.length < 10) throw new Error('SHOP_PASSWORD를 10자 이상으로 정해 주세요.');
-  if (demo && secret) throw new Error('DEMO=1과 결제 키를 함께 쓸 수 없습니다.');
-  if (!!clientKey !== !!secret) throw new Error('TOSS_CLIENT_KEY와 TOSS_SECRET_KEY는 한 쌍으로 넣어 주세요.');
-  if (secret && clientKey.startsWith('live') !== secret.startsWith('live')) throw new Error('결제 키 한 쌍이 서로 다릅니다. 테스트 키와 실제 키가 섞였습니다.');
+  if (demo && keys.some(Boolean)) throw new Error('DEMO=1과 결제 키를 함께 쓸 수 없습니다.');
+  if (keys.some(Boolean) && !keys.every(Boolean)) throw new Error('결제에는 KCP_SITE_CODE, KCP_CERT, KCP_KEY, KCP_KEY_PASSWORD가 모두 필요합니다.');
   const origin = (env.PUBLIC_URL || '').replace(/\/$/, ''), https = origin.startsWith('https:');
-  const toss = secret ? createToss(secret, env.TOSS_API) : null;
+  const kcp = keys[0] ? createKcp({ site: keys[0], cert: keys[1], key: keys[2], password: keys[3], base: env.KCP_API }) : null;
+  if (kcp && !kcp.test && !https) throw new Error('실제 결제에는 https로 시작하는 PUBLIC_URL이 필요합니다.');
 
   const place = [env.TOSSPLACE_ACCESS_KEY, env.TOSSPLACE_SECRET_KEY, env.TOSSPLACE_MERCHANT_ID];
   if (place.some(Boolean) && !(place.every(Boolean) && /^\d+$/.test(place[2]))) throw new Error('토스 포스 연결에는 TOSSPLACE_ACCESS_KEY, TOSSPLACE_SECRET_KEY, 숫자로 된 TOSSPLACE_MERCHANT_ID가 모두 필요합니다.');
@@ -46,7 +46,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
   const core = createCore({
     store, now, pos, settings: () => settings,
-    pay: toss || { refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
+    pay: kcp || { refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
     emit: o => { for (const r of guests.get(o.token) || []) send(r, core.forGuest(o)); for (const r of shops) send(r, o); },
     newId: () => { for (;;) { const id = `KN${dateOf(now()).slice(2).replaceAll('-', '')}-${randomBytes(3).toString('hex').toUpperCase()}`; if (!store.get(id)) return id; } },
     newToken: () => randomBytes(24).toString('base64url'), newCode: () => couponCode(randomBytes(8)),
@@ -65,6 +65,12 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     let s = '', n = 0; for await (const c of req) { n += c.length; if (n > 20000) throw new Stop('보내신 내용이 너무 깁니다.', 413); s += c; }
     try { return JSON.parse(s) || {}; } catch { throw new Stop('요청을 읽지 못했습니다.'); }
   };
+  // KCP 결제창이 돌려보내는 값. 안내 글은 창에 따라 UTF-8이나 EUC-KR로 옵니다.
+  const form = async req => {
+    const parts = []; let n = 0; for await (const c of req) { n += c.length; if (n > 100000) throw new Stop('보내신 내용이 너무 깁니다.', 413); parts.push(c); }
+    const read = s => { const b = Buffer.from(s.replaceAll('+', ' ').replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1'); try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('euc-kr').decode(b); } };
+    return Object.fromEntries(Buffer.concat(parts).toString('latin1').split('&').map(p => { const i = p.indexOf('='); return i < 0 ? [p, ''] : [p.slice(0, i), read(p.slice(i + 1))]; }));
+  };
   const json = (res, data, code = 200) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
   const go = (res, to) => { res.writeHead(303, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
   const stream = (req, res, set, first) => {
@@ -75,10 +81,10 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
 
   async function api(req, res, url) {
     const [, , area, a, b] = url.pathname.split('/'), ip = ipOf(req), route = `${req.method} ${area}`;
-    if (req.method === 'POST' && area !== 'webhook') { // 다른 사이트에서 대신 보내는 요청 막기
+    if (req.method === 'POST') { // 다른 사이트에서 대신 보내는 요청 막기
       const from = req.headers.origin; if (from && from !== (origin || `http://${req.headers.host}`)) throw new Stop('허용하지 않는 요청입니다.', 403);
     }
-    if (route === 'GET config') return json(res, { clientKey, demo, now: now(), settings, pos: !!pos });
+    if (route === 'GET config') return json(res, { pay: kcp ? kcp.test ? 'test' : 'live' : '', demo, now: now(), settings, pos: !!pos });
     if (route === 'POST orders') { limit('o' + ip, 20, 600000); return json(res, core.forGuest(core.guest.order(await body(req)))); }
     if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
     if (route === 'POST coupon') { limit('k' + ip, 20, 600000); return json(res, core.guest.coupon((await body(req)).code)); }
@@ -89,12 +95,11 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (req.method === 'GET' && a === 'quote') return json(res, core.guest.quote(t));
       if (req.method === 'POST' && a === 'cancel') { limit('c' + ip, 10, 600000); return json(res, core.forGuest(await core.guest.cancel(t))); }
       if (req.method === 'POST' && a === 'review') { limit('r' + ip, 10, 600000); return json(res, core.forGuest(core.guest.review(t, await body(req)))); }
+      if (req.method === 'POST' && a === 'pay' && kcp) {
+        limit('p' + ip, 30, 600000); const x = await body(req), o = core.guest.toPay(t);
+        return json(res, await kcp.open(o, x.method, x.phone === true, origin || `http://${req.headers.host}`).catch(e => { console.error('KCP 거래등록', e.message, e.cause?.message || ''); throw new Stop('결제창을 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.', 502); }));
+      }
       if (req.method === 'POST' && a === 'demo-pay' && demo) { const o = core.guest.see(t); return json(res, core.forGuest(await core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' })))); }
-    }
-    if (route === 'POST webhook' && toss) { // 알림 내용은 믿지 않고, 결제사에 다시 물어본 결과만 씁니다.
-      limit('w' + ip, 300, 60000); const x = await body(req), key = x?.data?.paymentKey;
-      if (typeof key === 'string' && key.length <= 200) { const p = await toss.find(key); if (store.get(p.orderId)) await core.sync(p.orderId, p); }
-      return json(res, { ok: true });
     }
     if (area === 'shop') {
       if (req.method === 'POST' && a === 'login') {
@@ -122,23 +127,24 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   }
 
   async function handle(req, res) {
-    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY'); if (demo || clientKey.startsWith('test_')) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY'); if (demo || kcp?.test) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     if (https) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const url = new URL(req.url, 'http://x');
     try {
       if (url.pathname === '/health') return json(res, { ok: true });
       if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-      if (req.method !== 'GET' && req.method !== 'HEAD') throw new Stop('찾을 수 없습니다.', 404);
-      if (url.pathname === '/pay/success' && toss) {
+      if (kcp && url.pathname.startsWith('/pay/back/')) { // KCP 결제창에서 돌아오는 곳
+        if (req.method !== 'POST') return go(res, '/');
         limit('p' + ipOf(req), 30, 600000);
-        const { paymentKey, orderId, amount } = Object.fromEntries(url.searchParams);
+        const ref = url.pathname.slice(10), x = await form(req), sorry = m => go(res, `/?pay=${encodeURIComponent(m)}`);
+        if (x.res_cd !== '0000') return sorry(x.res_cd === '3001' || !x.res_cd ? '결제를 마치지 않았습니다. 다시 누르시면 이어집니다.' : `결제를 마치지 못했습니다. ${String(x.res_msg || '').slice(0, 100)}`);
         try {
-          if (!paymentKey || paymentKey.length > 200) throw new Stop('결제 정보를 읽지 못했습니다.');
-          const o = await core.confirmPayment(orderId, Number(amount), paymentKey, () => toss.approve(paymentKey, orderId, Number(amount)));
-          return go(res, `/#${o.token}`);
-        } catch (e) { return go(res, `/?pay=${encodeURIComponent(e.status ? e.message : '결제를 확인하지 못했습니다. 잠시 뒤 주문 상태를 봐 주세요.')}`); }
+          const o = store.get(kcp.link(ref)); if (!o || !x.enc_data || !x.enc_info || !x.tran_cd) throw new Stop('결제 정보를 읽지 못했습니다.');
+          const done = await core.confirmPayment(o.id, o.total, ref, () => kcp.approve(ref, o.total, x));
+          return go(res, `/#${done.token}`);
+        } catch (e) { if (!e.status) console.error(e); return sorry(e.status ? e.message : '결제를 확인하지 못했습니다. 잠시 뒤 주문 상태를 봐 주세요.'); }
       }
-      if (url.pathname === '/pay/fail') return go(res, `/?pay=${encodeURIComponent(String(url.searchParams.get('message') || '결제를 마치지 않았습니다.').slice(0, 200))}`);
+      if (req.method !== 'GET' && req.method !== 'HEAD') throw new Stop('찾을 수 없습니다.', 404);
       const name = { '/': '/index.html', '/shop': '/shop.html', '/terms': '/terms.html', '/privacy': '/privacy.html', '/refund': '/refund.html' }[url.pathname] || decodeURIComponent(url.pathname), full = path.join(PUBLIC, path.normalize(name));
       if (!full.startsWith(PUBLIC + path.sep) || !TYPES[path.extname(full)]) throw new Stop('찾을 수 없습니다.', 404);
       const data = await readFile(full).catch(() => { throw new Stop('찾을 수 없습니다.', 404); });
@@ -157,6 +163,6 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000, app = createApp();
-  app.server.listen(port, () => console.log(`http://localhost:${port} (매장 화면은 /shop)${process.env.DEMO === '1' ? ', 체험용이라 실제 결제는 없습니다' : process.env.TOSS_SECRET_KEY ? '' : ', 결제 키가 없어 결제는 막혀 있습니다'}`));
+  app.server.listen(port, () => console.log(`http://localhost:${port} (매장 화면은 /shop)${process.env.DEMO === '1' ? ', 체험용이라 실제 결제는 없습니다' : process.env.KCP_SITE_CODE ? '' : ', 결제 키가 없어 결제는 막혀 있습니다'}`));
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => app.close().then(() => process.exit(0)));
 }

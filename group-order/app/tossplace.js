@@ -36,7 +36,7 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
           })),
           chargePrice: { listPrice: o.subtotal ?? o.total, discountAmount: net - (o.subtotal ?? o.total), serviceChargeAmount: 0, totalAmount: net, ...money },
         },
-        payments: [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: '토스페이먼츠', transactionId: o.payment.key.slice(0, 128) } }],
+        payments: [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: 'NHN KCP', transactionId: o.payment.key.slice(0, 128) } }],
       };
       try { return (await call('POST', '/order/orders?printOrderSheet=true', body)).id; }
       catch (e) { // 답을 못 받았지만 이미 들어갔을 수 있으니, 다시 보내기 전에 찾아봅니다.

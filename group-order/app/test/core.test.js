@@ -31,7 +31,7 @@ for (const [name, time, qty, refund] of [['2시간 전 정각은 전액', '13:00
   test(`음료 취소: ${name}`, async () => { const s = setup(); const o = await s.paid({ qty }); s.env.t = at(WED, time); await s.core.guest.cancel(o.token); a.deepEqual(s.refunds, [refund]); });
 test('디저트 취소: 전날 15시까지 전액, 뒤로는 20%', async () => { for (const [t, r] of [['15:00', 64000 - 0], ['15:01', 51200]]) { const s = setup(at(TUE, '09:00')); const o = await s.paid({ qty: { fpl: 20 } }); s.env.t = at(TUE, t); await s.core.guest.cancel(o.token); a.deepEqual(s.refunds, [r]); } });
 test('취소를 두 번 눌러도 환불은 한 번', async () => { const s = setup(); const o = await s.paid(); const r = await Promise.allSettled([s.core.guest.cancel(o.token), s.core.guest.cancel(o.token)]); a.deepEqual(s.refunds, [100000]); a.equal(r[1].status, 'rejected'); });
-test('환불이 실패하면 주문은 그대로', async () => { const s = setup(); const o = await s.paid(); s.env.fail = true; await rej(() => s.core.guest.cancel(o.token), /은행/); a.equal(s.store.get(o.id).status, 'paid'); a.equal(s.store.get(o.id).payment.refunded, 0); });
+test('환불이 실패하면 주문은 그대로', async () => { const s = setup(); const o = await s.paid(); s.env.fail = true; await rej(() => s.core.guest.cancel(o.token), /매장에서 확인/); a.equal(s.store.get(o.id).owed.error, '은행 오류'); a.equal(s.store.get(o.id).status, 'paid'); a.equal(s.store.get(o.id).payment.refunded, 0); });
 test('일부 환불 뒤 취소해도 낸 돈보다 많이 돌려주지 않는다', async () => { const s = setup(); const o = await s.paid(); await s.core.shop.act(o.id, 'refund', { amount: 30000, reason: '두 잔 빠짐' }); await s.core.guest.cancel(o.token); a.equal(s.refunds.reduce((x, y) => x + y), 100000); await rej(() => s.core.shop.act(o.id, 'refund', { amount: 1, reason: 'x' })); });
 test('노쇼: 음료는 30분 뒤, 디저트는 영업이 끝난 뒤, 40%', async () => {
   let s = setup(); let o = await s.paid(); await s.core.shop.act(o.id, 'ready'); s.env.t = at(WED, '15:29'); await rej(() => s.core.shop.act(o.id, 'noshow'), /기다려/); s.env.t = at(WED, '15:30'); await s.core.shop.act(o.id, 'noshow'); a.deepEqual(s.refunds, [60000]);
@@ -41,12 +41,6 @@ test('배달 전체 흐름', async () => { const s = setup(); const o = s.core.g
 test('시한이 지난 주문은 자동으로 정리, 늦은 손님은 한 번만 알림', async () => { const s = setup(); const o = s.core.guest.order(s.input()), p = await s.paid({ time: '16:00' }); s.env.t = at(WED, '12:01'); s.core.tick(); a.equal(s.store.get(o.id).status, 'expired'); await s.core.shop.act(p.id, 'ready'); s.env.t = at(WED, '16:10'); s.core.tick(); s.core.tick(); a.equal(s.store.get(p.id).messages.filter(m => /보관합니다/.test(m.text)).length, 1); });
 test('문의가 주문으로 이어져도 대화가 남는다', () => { const s = setup(); const q = s.core.guest.ask(null, '배달되나요?'); a.equal(q.messages[1].text, FAQ['배달되나요?']); const o = s.core.guest.order(s.input({ token: q.token })); a.equal(o.id, q.id); a.equal(o.messages.length, 3); });
 test('손님에게 결제 키와 내부 메모를 보내지 않는다', async () => { const s = setup(); const g = s.core.forGuest(await s.paid()); a.equal(g.payment.key, undefined); a.equal(g.why, undefined); });
-
-test('결제 알림: 놓친 승인을 살리고, 이미 취소된 주문이면 돌려준다', async () => {
-  const s = setup(), o = s.core.guest.order(s.input()), p = { status: 'DONE', amount: o.total, key: 'k', method: '카드', refunded: 0 };
-  s.env.t = at(WED, '12:01'); s.core.tick(); await s.core.sync(o.id, p); a.equal(s.store.get(o.id).status, 'paid'); await s.core.sync(o.id, p); a.deepEqual(s.refunds, []);
-  await s.core.sync(o.id, { ...p, status: 'PARTIAL_CANCELED', refunded: 5000 }); a.equal(s.store.get(o.id).payment.refunded, 5000);
-  const c = s.core.guest.order(s.input({ time: '17:00' })); await s.core.guest.cancel(c.token); await s.core.sync(c.id, { ...p, key: 'k2' }); a.deepEqual(s.refunds, [100000]); a.equal(s.store.get(c.id).status, 'cancelled'); });
 
 test('원두: 끈 원두는 받지 않고, 추가 금액은 서버 값으로 더한다', () => {
   const settings = () => tidySettings({ beans: { cotton: { on: true, extra: 0 }, silk: { on: false }, decaf: { on: true, extra: 500 } } }), s = setup(undefined, { settings });

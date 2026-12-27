@@ -1,57 +1,92 @@
 import test from 'node:test';
 import http from 'node:http';
 import { strict as a } from 'node:assert';
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { createApp } from '../server.js';
+import { createKcp } from '../kcp.js';
 import { at } from '../public/shared/rules.js';
 
 const PW = 'only-for-this-test';
+// 시험할 때마다 새로 만드는 열쇠. 실제 인증서나 KCP의 시험용 열쇠는 저장소에 두지 않습니다.
+const pair = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pass' } });
+const CERT = '-----BEGIN CERTIFICATE-----\nTUlJ\nQUJD\n-----END CERTIFICATE-----\n', KEYS = { KCP_SITE_CODE: 'T0000', KCP_CERT: CERT, KCP_KEY: pair.privateKey, KCP_KEY_PASSWORD: 'pass' }, NOKEY = { KCP_SITE_CODE: '', KCP_CERT: '', KCP_KEY: '', KCP_KEY_PASSWORD: '' };
+const signed = (b, ...x) => verify('sha256', Buffer.from(['T0000', ...x].join('^')), pair.publicKey, Buffer.from(b.kcp_sign_data, 'base64'));
 async function boot(extra = {}) {
   // 결제사 흉내: 실제 주소로는 아무것도 보내지 않습니다.
-  const calls = [], paid = new Map();
+  const calls = [], act = { pay: null, cancel: null };
   const fake = http.createServer(async (q, s) => {
-    let b = ''; for await (const c of q) b += c; b = b && JSON.parse(b); calls.push({ url: q.url, b, once: q.headers['idempotency-key'], auth: q.headers.authorization });
-    const out = (c, j) => { s.writeHead(c, { 'content-type': 'application/json' }); s.end(JSON.stringify(j)); };
-    if (q.url.endsWith('/confirm')) { if (b.paymentKey === 'bad') return out(400, { code: 'REJECT', message: '한도를 넘었습니다.' }); const p = { paymentKey: b.paymentKey, orderId: b.orderId, status: 'DONE', totalAmount: b.amount, method: '카드', receipt: { url: 'https://example.com/r' } }; paid.set(b.paymentKey, p); return out(200, p); }
-    if (q.url.endsWith('/cancel')) return out(200, {});
-    const p = paid.get(q.url.split('/').pop()); p ? out(200, p) : out(404, { message: '없음' });
+    let b = ''; for await (const c of q) b += c; b = JSON.parse(b); calls.push({ url: q.url, b });
+    const out = j => { s.writeHead(200, { 'content-type': 'application/json' }); s.end(typeof j === 'string' ? j : JSON.stringify(j)); };
+    if (q.url === '/std/brpay/treg') return out({ Code: '0000', Message: 'Success', pay_url: 'https://pay.example/x' });
+    if (q.url === '/gw/enc/v1/payment') return out(act.pay || (b.enc_data === 'bad' ? { res_cd: '8110', res_msg: '한도를 넘었습니다.' } : { res_cd: '0000', tno: '25536002322422', amount: b.ordr_mony, order_no: b.ordr_no, card_name: '국민카드' }));
+    out(act.cancel || { res_cd: '0000', tno: b.tno });
   });
   await new Promise(r => fake.listen(0, r));
-  const env = { SHOP_PASSWORD: PW, DB_FILE: ':memory:', TOSS_CLIENT_KEY: 'test_ck_x', TOSS_SECRET_KEY: 'test_sk_x', TOSS_API: `http://localhost:${fake.address().port}`, ...extra };
+  const env = { SHOP_PASSWORD: PW, DB_FILE: ':memory:', ...KEYS, KCP_API: `http://localhost:${fake.address().port}`, ...extra };
   const clock = { t: at('2027-01-13', '08:00') }, app = createApp(env, { now: () => clock.t }); await new Promise(r => app.server.listen(0, r));
   const base = `http://localhost:${app.server.address().port}`;
   const f = async (p, o = {}) => { const r = await fetch(base + p, { redirect: 'manual', ...o, body: o.body && JSON.stringify(o.body), method: o.body ? 'POST' : 'GET', headers: { ...(o.body && { 'content-type': 'application/json' }), ...o.headers } }); return { s: r.status, h: r.headers, j: await r.json().catch(() => null) }; };
-  return { f, base, clock, calls, paid, app, end: async () => { await app.close(); fake.closeAllConnections(); fake.close(); } };
+  // 결제창을 열고, KCP가 하듯이 다른 사이트에서 폼으로 돌려보냅니다.
+  const open = async (o, body = { method: 'CARD', phone: true }) => (await f('/api/mine/pay', { headers: { 'x-order': o.token }, body })).j;
+  const back = async (ref, x) => { const r = await fetch(`${base}/pay/back/${ref}`, { method: 'POST', redirect: 'manual', headers: { origin: 'https://testspay.kcp.co.kr', 'content-type': 'application/x-www-form-urlencoded' }, body: typeof x === 'string' ? x : new URLSearchParams({ res_cd: '0000', enc_data: 'e', enc_info: 'i', tran_cd: '00100000', ...x }) }); return decodeURIComponent(r.headers.get('location') || String(r.status)); };
+  const shop = async () => { const h = { cookie: (await f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0] }; return (id, action, arg) => f(`/api/shop/orders/${id}`, { headers: h, body: { ...arg, action } }); };
+  return { f, open, back, shop, act, base, clock, calls, app, end: async () => { await app.close(); fake.closeAllConnections(); fake.close(); } };
 }
 const order = { way: 'pickup', date: '2027-01-13', time: '15:00', qty: { 'ame-ice-cotton': 20 }, name: '홍길동', phone: '01000000000', proof: '카드 영수증' };
 
 test('주문, 결제, 매장 처리, 환불까지', async () => {
   const x = await boot(); try {
     const o = (await x.f('/api/orders', { body: order })).j; a.equal(o.status, 'pay');
-    let r = await x.f(`/pay/success?paymentKey=k1&orderId=${o.id}&amount=100`); a.match(decodeURIComponent(r.h.get('location')), /금액/); a.equal(x.calls.length, 0);
-    r = await x.f(`/pay/success?paymentKey=bad&orderId=${o.id}&amount=${o.total}`); a.match(decodeURIComponent(r.h.get('location')), /한도/); a.ok(!r.h.get('location').includes(o.token));
-    r = await x.f(`/pay/success?paymentKey=k1&orderId=${o.id}&amount=${o.total}`); a.equal(r.h.get('location'), `/#${o.token}`);
-    a.equal(Buffer.from(x.calls.at(-1).auth.slice(6), 'base64').toString(), 'test_sk_x:'); a.ok(x.calls.at(-1).once);
-    const n = x.calls.length; await x.f(`/pay/success?paymentKey=k1&orderId=${o.id}&amount=${o.total}`); a.equal(x.calls.length, n);
+    const p = await x.open(o), ref = p.fields.ordr_idxx, t = x.calls.at(-1).b; a.match(ref, new RegExp(`^${o.id}-C[0-9a-f]{8}$`)); a.equal(p.url, 'https://pay.example/x');
+    a.equal(t.good_mny, '100000'); a.equal(t.pay_method, 'CARD'); a.equal(t.reg_type, 'mobile'); a.equal(t.kcp_cert_info, '-----BEGIN CERTIFICATE-----TUlJQUJD-----END CERTIFICATE-----'); a.ok(t.ret_URL.endsWith('/pay/back/' + ref)); a.ok(signed(t, '100000', 'CARD', 'mobile', ref));
+    let r = await x.back(ref, { enc_data: 'bad' }); a.match(r, /한도/); a.ok(!r.includes(o.token)); a.equal(x.app.store.get(o.id).hold, undefined);
+    a.equal(await x.back(ref, {}), `/#${o.token}`); const ap = x.calls.at(-1).b; a.deepEqual([ap.ordr_mony, ap.pay_type, ap.ordr_no, ap.enc_data], ['100000', 'PACA', ref, 'e']);
+    const n = x.calls.length; a.equal(await x.back(ref, {}), `/#${o.token}`); a.equal(x.calls.length, n); a.match(await x.back(ref.replace(/.$/, c => c === '0' ? '1' : '0'), {}), /상태라/); a.equal(x.calls.length, n);
     const mine = (await x.f('/api/mine', { headers: { 'x-order': o.token } })).j; a.equal(mine.status, 'paid'); a.equal(mine.payment.key, undefined);
     a.equal((await x.f('/api/shop/orders')).s, 401); a.equal((await x.f('/api/shop/login', { body: { password: 'x' } })).s, 401);
     const c = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie'); a.match(c, /HttpOnly; SameSite=Strict/);
     const h = { cookie: c.split(';')[0] }; a.equal((await x.f('/api/shop/orders', { headers: h })).j.length, 1);
     a.equal((await x.f(`/api/shop/orders/${o.id}`, { headers: h, body: { action: 'make' } })).j.status, 'making');
-    const z = await x.f('/api/mine/cancel', { headers: { 'x-order': o.token }, body: {} }); a.equal(z.j.status, 'cancelled'); a.equal(x.calls.at(-1).b.cancelAmount, 100000);
+    const z = await x.f('/api/mine/cancel', { headers: { 'x-order': o.token }, body: {} }); a.equal(z.j.status, 'cancelled'); const c1 = x.calls.at(-1).b; a.equal(c1.mod_type, 'STSC'); a.equal(c1.tno, '25536002322422'); a.equal(c1.rem_mny, undefined); a.ok(signed(c1, c1.tno, 'STSC'));
   } finally { await x.end(); } });
-test('결제 알림은 결제사에 다시 확인한 것만 반영', async () => { const x = await boot(); try {
-  const o = (await x.f('/api/orders', { body: order })).j; a.equal((await x.f('/api/webhook', { body: { data: { paymentKey: 'fake', orderId: o.id, status: 'DONE' } } })).s, 402); a.equal(x.app.store.get(o.id).status, 'pay');
-  x.paid.set('real', { paymentKey: 'real', orderId: o.id, status: 'DONE', totalAmount: o.total, method: '카드' }); await x.f('/api/webhook', { body: { data: { paymentKey: 'real' } } }); a.equal(x.app.store.get(o.id).status, 'paid');
+test('결제창에서 취소하거나 이상한 값이 오면 승인을 요청하지 않는다', async () => { const x = await boot(); try {
+  const o = (await x.f('/api/orders', { body: order })).j, ref = (await x.open(o)).fields.ordr_idxx, n = x.calls.length;
+  a.match(await x.back(ref, { res_cd: '3001', res_msg: '사용자 결제 취소' }), /마치지 않았습니다/); a.match(await x.back(ref, 'res_cd=9999&res_msg=%C7%D1%B5%B5'), /한도/); // EUC-KR
+  for (const [k, v] of [[ref, { enc_data: '' }], ['KN000000-ABCDEF-C00000000', {}], ['x', {}], [o.id, {}]]) a.match(await x.back(k, v), /읽지 못했습니다/); a.equal((await x.f('/pay/back/' + ref)).h.get('location'), '/');
+  a.equal(x.calls.length, n); a.equal(x.app.store.get(o.id).status, 'pay'); a.equal((await x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method: 'COIN' } })).s, 502); a.equal((await x.f('/api/mine/pay', { headers: { 'x-order': o.token, origin: 'https://evil.example' }, body: { method: 'CARD' } })).s, 403);
+  x.clock.t = o.deadline + 1; a.equal((await x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method: 'CARD' } })).s, 409); a.match(await x.back(ref, {}), /시한/); a.equal(x.calls.length, n);
 } finally { await x.end(); } });
+test('승인 답을 받지 못하면 두 번 결제하지 못하게 막고 매장이 정한다', async () => { const x = await boot(); try {
+  const act = await x.shop(), hold = async () => { x.act.pay = '<html>'; const o = (await x.f('/api/orders', { body: order })).j, ref = (await x.open(o)).fields.ordr_idxx; a.match(await x.back(ref, {}), /다시 결제하지 마시고/); x.act.pay = null; return { o, ref, h: { 'x-order': o.token } }; };
+  const { o, ref, h } = await hold(), n = x.calls.length; const seen = (await x.f('/api/mine', { headers: h })).j; a.equal(seen.checking, true); a.equal(seen.hold, undefined);
+  a.match(await x.back(ref, {}), /확인하고 있습니다/); a.equal((await x.f('/api/mine/pay', { headers: h, body: { method: 'CARD' } })).s, 409); a.equal((await x.f('/api/mine/cancel', { headers: h, body: {} })).s, 409); a.equal((await act(o.id, 'decline')).s, 409); a.equal(x.calls.length, n);
+  x.clock.t = o.deadline + 1; x.app.core.tick(); a.equal(x.app.store.get(o.id).status, 'pay'); x.clock.t = at('2027-01-13', '08:00');
+  a.equal((await act(o.id, 'paidyes', { key: '123' })).s, 400); const done = (await act(o.id, 'paidyes', { key: '2553 6002 3224 22' })).j; a.equal(done.status, 'paid'); a.equal(done.payment.key, '25536002322422'); a.equal(done.payment.method, '카드'); a.equal(done.hold, undefined); a.equal((await act(o.id, 'paidno')).s, 409);
+  const z = await hold(); a.equal((await act(z.o.id, 'paidno')).j.status, 'pay'); a.equal(await x.back((await x.open(z.o)).fields.ordr_idxx, {}), `/#${z.o.token}`);
+  x.act.pay = { res_cd: '0000', tno: '1', amount: '1' }; const w = (await x.f('/api/orders', { body: order })).j; a.match(await x.back((await x.open(w)).fields.ordr_idxx, {}), /다시 결제하지 마시고/);
+} finally { await x.end(); } });
+test('환불이 거절되면 금액을 남겨 두고 매장이 마친다', async () => { const x = await boot(); try {
+  const act = await x.shop(), pay = async () => { const o = (await x.f('/api/orders', { body: order })).j; await x.back((await x.open(o, { method: 'TRANSFER' })).fields.ordr_idxx, {}); return { ...o, h: { 'x-order': o.token } }; };
+  const o = await pay(); a.equal(x.calls.at(-1).b.pay_type, 'PABK'); x.clock.t = at('2027-01-13', '13:30'); x.act.cancel = { res_cd: '8133', res_msg: '취소 기한이 지났습니다.' };
+  const no = await x.f('/api/mine/cancel', { headers: o.h, body: {} }); a.equal(no.s, 502); a.match(no.j.error, /매장에서 확인/); const c = x.calls.at(-1).b; a.deepEqual([c.mod_type, c.mod_mny, c.rem_mny], ['STPC', '80000', '100000']);
+  const s = x.app.store.get(o.id); a.equal(s.status, 'paid'); a.equal(s.owed.amount, 80000); a.match(s.owed.error, /기한/); a.equal((await x.f('/api/mine', { headers: o.h })).j.owed, undefined); const n = x.calls.length;
+  a.equal((await x.f('/api/mine/cancel', { headers: o.h, body: {} })).s, 409); a.equal((await act(o.id, 'make')).s, 409); a.equal(x.calls.length, n); a.equal((await act(o.id, 'regive')).s, 402);
+  const g = (await act(o.id, 'gaveback')).j; a.equal(g.status, 'cancelled'); a.equal(g.payment.refunded, 80000); a.equal(g.owed, undefined); a.equal(x.calls.length, n + 1); a.equal((await act(o.id, 'gaveback')).s, 409);
+  x.clock.t = at('2027-01-13', '08:00'); const p = await pay(); a.equal((await act(p.id, 'refund', { amount: 5000, reason: '한 잔 빠짐' })).s, 402); x.act.cancel = null; const q = (await act(p.id, 'regive')).j; a.equal(q.status, 'paid'); a.equal(q.payment.refunded, 5000);
+  await act(p.id, 'refund', { amount: 95000, reason: '나머지' }); const l = x.calls.at(-1).b; a.deepEqual([l.mod_type, l.mod_mny, l.rem_mny], ['STPC', '95000', '95000']); a.equal(x.app.store.get(p.id).status, 'cancelled');
+} finally { await x.end(); } });
+test('KCP 설정: 한 줄로 붙인 키도 읽고, 틀린 값은 켤 때 알려 준다', () => {
+  const k = { site: 'A1B2C', cert: CERT.replaceAll('\n', ' '), key: pair.privateKey.replaceAll('\n', '\\n'), password: 'pass' }, live = createKcp(k); a.equal(live.test, false); a.match(live.about('KN270113-ABCDEF-C00000000', '1', 5000).receipt, /^https:\/\/partner\.kcp\.co\.kr\/bill\/card\?cmd=card_bill&tno=1&order_no=KN270113-ABCDEF-C00000000&trade_mony=5000$/);
+  for (const [bad, re] of [[{ site: 'abc' }, /SITE_CODE/], [{ cert: 'x' }, /KCP_CERT/], [{ key: CERT }, /KCP_KEY/], [{ password: 'no' }, /PASSWORD/]]) a.throws(() => createKcp({ ...k, ...bad }), re); });
 test('다른 사이트 요청, 큰 요청, 바깥 파일, 남의 주문을 막는다', async () => { const x = await boot(); try {
   a.equal((await x.f('/api/orders', { body: order, headers: { origin: 'https://evil.example' } })).s, 403); a.equal((await x.f('/api/orders', { body: { ...order, memo: 'x'.repeat(30000) } })).s, 413);
-  a.equal((await x.f('/..%2fserver.js')).s, 404); a.equal((await x.f('/%2e%2e%2ftoss.js')).s, 404); a.equal((await x.f('/api/mine', { headers: { 'x-order': 'no' } })).s, 404); a.equal((await x.f('/api/mine/demo-pay', { body: {} })).s, 404);
+  a.equal((await x.f('/..%2fserver.js')).s, 404); a.equal((await x.f('/%2e%2e%2fkcp.js')).s, 404); a.equal((await x.f('/api/mine', { headers: { 'x-order': 'no' } })).s, 404); a.equal((await x.f('/api/mine/demo-pay', { body: {} })).s, 404);
   let last; for (let i = 0; i < 9; i++) last = await x.f('/api/shop/login', { body: { password: 'x' } }); a.equal(last.s, 429);
 } finally { await x.end(); } });
 test('새 메시지가 바로 전달된다', async () => { const x = await boot(); try {
   const o = (await x.f('/api/ask', { body: { text: '배달되나요?' } })).j, r = await fetch(`${x.base}/api/mine/${o.token}/live`), rd = r.body.getReader(), dec = new TextDecoder(); await rd.read(); x.app.core.shop.say(o.id, '네, 됩니다'); a.match(dec.decode((await rd.read()).value), /네, 됩니다/); await rd.cancel();
 } finally { await x.end(); } });
-test('설정이 위험하면 켜지지 않는다', () => { for (const e of [{}, { SHOP_PASSWORD: 'short' }, { SHOP_PASSWORD: PW, TOSS_SECRET_KEY: 'x' }, { SHOP_PASSWORD: PW, TOSS_CLIENT_KEY: 'live_ck', TOSS_SECRET_KEY: 'test_sk' }, { SHOP_PASSWORD: PW, DEMO: '1', TOSS_CLIENT_KEY: 'test_ck', TOSS_SECRET_KEY: 'test_sk' }]) a.throws(() => createApp({ DB_FILE: ':memory:', ...e })); });
+test('설정이 위험하면 켜지지 않는다', () => { for (const e of [{}, { SHOP_PASSWORD: 'short' }, { SHOP_PASSWORD: PW, KCP_KEY: 'x' }, { SHOP_PASSWORD: PW, ...KEYS, KCP_SITE_CODE: 'A1B2C' }, { SHOP_PASSWORD: PW, ...KEYS, KCP_KEY_PASSWORD: 'no' }, { SHOP_PASSWORD: PW, DEMO: '1', ...KEYS }]) a.throws(() => createApp({ DB_FILE: ':memory:', ...e })); });
 
 test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', async () => { const x = await boot(); try {
   const o = (await x.f('/api/orders', { body: order })).j, h = { 'x-order': o.token }, rv = { stars: 5, text: '시간 맞춰 잘 받았습니다.' }; a.equal((await x.f('/api/mine/review', { headers: h, body: rv })).s, 409);
@@ -62,7 +97,7 @@ test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', as
 
 test('포스 확인은 매장만 볼 수 있고, 연결 전에는 그렇게 알린다', async () => { const x = await boot(); try { a.equal((await x.f('/api/shop/pos')).s, 401); const cookie = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0]; a.deepEqual((await x.f('/api/shop/pos', { headers: { cookie } })).j, { on: false }); } finally { await x.end(); } });
 
-test('체험 모드와 시험 키는 검색에 나오지 않게 한다', async () => { const x = await boot({ DEMO: '1', TOSS_CLIENT_KEY: '', TOSS_SECRET_KEY: '' }), y = await boot({ TOSS_CLIENT_KEY: 'live_ck_x', TOSS_SECRET_KEY: 'live_sk_x' }), z = await boot(); try { for (const s of [x, z]) a.match((await s.f('/api/config')).h.get('x-robots-tag'), /noindex/); a.equal((await y.f('/api/config')).h.get('x-robots-tag'), null); } finally { for (const s of [x, y, z]) await s.end(); } });
+test('체험 모드와 시험 키는 검색에 나오지 않게 한다', async () => { const x = await boot({ DEMO: '1', ...NOKEY }), y = await boot({ KCP_SITE_CODE: 'A1B2C', PUBLIC_URL: 'https://order.example.com' }), z = await boot(); try { for (const s of [x, z]) a.match((await s.f('/api/config')).h.get('x-robots-tag'), /noindex/); a.equal((await y.f('/api/config')).h.get('x-robots-tag'), null); } finally { for (const s of [x, y, z]) await s.end(); } });
 
 test('약관, 개인정보, 환불 화면이 열리고 주문 화면과 숫자가 같다', async () => { const x = await boot(); try {
   for (const p of ['terms', 'privacy', 'refund']) { const r = await fetch(x.base + '/' + p); a.equal(r.status, 200); a.match(r.headers.get('content-type'), /html/); }
