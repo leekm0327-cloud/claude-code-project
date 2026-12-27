@@ -61,3 +61,5 @@ test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', as
 } finally { await x.end(); } });
 
 test('포스 확인은 매장만 볼 수 있고, 연결 전에는 그렇게 알린다', async () => { const x = await boot(); try { a.equal((await x.f('/api/shop/pos')).s, 401); const cookie = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0]; a.deepEqual((await x.f('/api/shop/pos', { headers: { cookie } })).j, { on: false }); } finally { await x.end(); } });
+
+test('체험 모드는 검색에 나오지 않게 한다', async () => { const x = await boot({ DEMO: '1', TOSS_CLIENT_KEY: '', TOSS_SECRET_KEY: '' }), y = await boot(); try { a.match((await x.f('/api/config')).h.get('x-robots-tag'), /noindex/); a.equal((await y.f('/api/config')).h.get('x-robots-tag'), null); } finally { await x.end(); await y.end(); } });

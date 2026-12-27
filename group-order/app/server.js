@@ -117,7 +117,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   }
 
   async function handle(req, res) {
-    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'no-referrer'); res.setHeader('X-Frame-Options', 'DENY'); if (demo) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     if (https) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const url = new URL(req.url, 'http://x');
     try {
