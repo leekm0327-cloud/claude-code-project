@@ -30,6 +30,7 @@ async function boot(extra = {}) {
   const clock = { t: at(DAY, '08:00') }, app = createApp({ SHOP_PASSWORD: PW, DB_FILE: ':memory:', PUBLIC_URL: 'https://order.example.com', SOLAPI_API_KEY: 'key', SOLAPI_API_SECRET: 'secret', SOLAPI_FROM: '07000000000', SOLAPI_API: `http://localhost:${fake.address().port}`, ...KAKAO, ...extra }, { now: () => clock.t });
   await new Promise(r => app.server.listen(0, r)); const base = `http://localhost:${app.server.address().port}`;
   const f = async (p, body, cookie) => { const r = await fetch(base + p, { method: body ? 'POST' : 'GET', headers: { ...(body && { 'content-type': 'application/json' }), ...(cookie && { cookie }) }, body: body && JSON.stringify(body) }); return { s: r.status, c: r.headers.get('set-cookie')?.split(';')[0], j: await r.json() }; };
+  const { c } = await f('/api/shop/login', { password: PW }); await f('/api/shop/settings', { ...(await f('/api/config')).j.settings, payInfo: '예시은행 000-000' }, c); // 온라인 결제가 없으므로 결제 안내를 적어 둔 매장으로 시험합니다.
   return { app, core: app.core, sent, all, act, clock, f, get: o => app.store.get(o.id), close: async () => { await app.close(); fake.closeAllConnections(); await new Promise(r => fake.close(r)); } };
 }
 
@@ -53,7 +54,7 @@ test('픽업은 준비 완료, 배달은 출발할 때 알린다', async () => {
 });
 test('매장이 답하지 못했거나 결제 마감이 지나면 취소를 알린다', async () => {
   const x = await boot(), late = x.core.guest.order(order()), due = x.core.guest.order(order({ time: '16:00' })); await x.core.shop.act(due.id, 'approve'); await wait(() => x.sent.length); x.sent.length = 0;
-  x.clock.t = at(DAY, '14:30'); x.core.tick(); await wait(() => x.sent.length === 2); a.deepEqual([x.get(late).status, x.get(due).status], ['cancelled', 'expired']); a.ok(x.sent.every(m => /취소되었습니다/.test(m.text))); await x.close();
+  x.clock.t = at(DAY, '15:01'); x.core.tick(); await wait(() => x.sent.length === 2); a.deepEqual([x.get(late).status, x.get(due).status], ['cancelled', 'expired']); a.ok(x.sent.every(m => /취소되었습니다/.test(m.text))); await x.close();
 });
 test('거절되면 네 번까지 보내고, 답이 없으면 한 번만 더 보낸다. 주문은 그대로 진행된다', async () => {
   const x = await boot(); x.act.fail = '잔액이 부족합니다.'; const o = x.core.guest.order(order()); a.equal((await x.core.shop.act(o.id, 'approve')).status, 'pay'); await wait(() => x.get(o).note.tries === 1);

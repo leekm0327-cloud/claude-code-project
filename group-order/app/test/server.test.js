@@ -135,3 +135,10 @@ test('카드 한도를 넘으면 KCP에 카드 결제를 요청하지 않는다'
   const pay = method => x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method } }), n = x.calls.length;
   const r = await pay('CARD'); a.ok(r.s >= 400 && r.s < 500); a.match(r.j.error, /1,000,000원까지/); a.equal(x.calls.length, n);
   a.equal((await pay('TRANSFER')).s, 200); a.equal(x.calls.at(-1).b.pay_method, 'BANK'); } finally { await x.end(); } });
+test('결제 키 없이 열면 매장이 직접 결제받고, 결제 안내는 확정된 손님에게만 보인다', async () => {
+  const x = await boot(NOKEY), info = '예시은행 000-000', login = await x.f('/api/shop/login', { body: { password: PW } }), h = { cookie: login.h.get('set-cookie').split(';')[0] };
+  const old = (await x.f('/api/config', { headers: h })).j.settings; a.equal((await x.f('/api/shop/settings', { headers: h, body: { ...old, payInfo: info } })).s, 200);
+  const c = (await x.f('/api/config')).j; a.equal(c.demo, false); a.equal(c.pay, ''); a.ok(!JSON.stringify(c).includes(info)); a.equal((await x.f('/api/config', { headers: h })).j.settings.payInfo, info);
+  const w = (await x.f('/api/orders', { body: order })).j; a.equal(w.payInfo, undefined); const o = await x.make(), me = { 'x-order': o.token }; a.equal((await x.f('/api/mine', { headers: me })).j.payInfo, info);
+  a.equal((await x.f('/api/mine/pay', { headers: me, body: { method: 'CARD' } })).s, 404); a.equal((await x.f('/api/mine/demo-pay', { headers: me, body: {} })).s, 404);
+  const act = await x.shop(); a.equal((await act(o.id, 'paidself', { method: '계좌 입금' })).j.payment.ref, `direct-${o.id}`); const seen = (await x.f('/api/mine', { headers: me })).j; a.equal(seen.status, 'paid'); a.equal(seen.payInfo, undefined); await x.end(); });
