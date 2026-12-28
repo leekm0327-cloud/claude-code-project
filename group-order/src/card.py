@@ -19,7 +19,7 @@ CARDS=[  # 이름, 앞면, 앞면 색(바탕, 글자), 뒷면 색(바탕, 글자
     ('D',f'{tart("blue")}<h1>Delivery<br><em>&amp; Pick up</em></h1><p class="line">{LINE2}</p>',('#F5F2EA','#1C3CBE'),('#1C3CBE','#F5F2EA')),
 ]
 CSS=f'''@font-face{{font-family:P;src:url(file://{R}/app/public/font/pretendard.woff2);font-weight:45 920}}
-*{{box-sizing:border-box;margin:0}}@page{{size:92mm 52mm;margin:0}}body{{width:92.4mm;height:52.4mm;position:relative;overflow:hidden;font:400 2.5mm/1.65 P;word-break:keep-all;-webkit-print-color-adjust:exact}}body>*{{position:absolute;display:block}}
+*{{box-sizing:border-box;margin:0}}@page{{size:92mm 52mm;margin:0}}html{{overflow:hidden}}body{{width:92mm;height:52mm;position:relative;overflow:hidden;font:400 2.5mm/1.65 P;word-break:keep-all;-webkit-print-color-adjust:exact}}body>*{{position:absolute;display:block}}
 h1{{font:400 18mm/.86 'Bodoni Moda';letter-spacing:-.05em;white-space:nowrap}}h1 em{{font-style:italic}}.line,.shop{{white-space:nowrap}}
 .A .frame{{inset:4.5mm;border:.2mm solid}}.A h1{{left:9.5mm;top:8.6mm;font-size:15.4mm;line-height:.88}}.A h1 em{{margin-left:1.5mm}}.A .line{{left:10.3mm;bottom:8.2mm;font:400 2.5mm/1.2 'Bodoni Moda'}}
 .B h1{{left:5.2mm;top:5mm;font:800 15.6mm/.86 'Inter Tight';letter-spacing:-.06em}}.B .tart{{width:58mm;left:43mm;top:3mm}}.B .line,.B .shop{{font:600 2.5mm/1.3 'Inter Tight';bottom:5.8mm;left:6mm}}.B .line{{left:32mm}}
@@ -29,4 +29,4 @@ h2{{left:9mm;top:8.6mm;font-size:3.5mm;font-weight:500;line-height:1.5;letter-sp
 FONT='https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,wght@0,400;1,400&family=Inter+Tight:wght@600;800&display=swap'
 for name,front,fc,bc in CARDS:
     for side,body,(bg,fg) in (('1',front,fc),('2',BACK,bc)):
-        open(f'{O}{name}{side}.html','w').write(f'<!doctype html><html lang="ko"><meta charset="utf-8"><link rel="stylesheet" href="{FONT}"><style>{CSS}</style><body class="{name}" style="background:{bg};color:{fg}">{body}</body></html>')
+        open(f'{O}{name}{side}.html','w').write(f'<!doctype html><html lang="ko" style="background:{bg}"><meta charset="utf-8"><link rel="stylesheet" href="{FONT}"><style>{CSS}</style><body class="{name}" style="color:{fg}">{body}</body></html>')
