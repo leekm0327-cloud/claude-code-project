@@ -30,12 +30,14 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
 
   const sms = [env.SOLAPI_API_KEY, env.SOLAPI_API_SECRET, env.SOLAPI_FROM];
   if (sms.some(Boolean) && !(sms.every(Boolean) && /^\d{8,12}$/.test(sms[2]) && https)) throw new Error('손님 알림에는 SOLAPI_API_KEY, SOLAPI_API_SECRET, 숫자만 적은 SOLAPI_FROM과 https로 시작하는 PUBLIC_URL이 모두 필요합니다.');
-  const note = sms[0] ? createNotify({ key: sms[0], secret: sms[1], from: sms[2], pf: env.KAKAO_PF_ID, templates: { ok: env.KAKAO_T_OK, no: env.KAKAO_T_NO, ready: env.KAKAO_T_READY, out: env.KAKAO_T_OUT }, origin, base: env.SOLAPI_API }) : null;
+  const phones = (env.SHOP_ALERT_TO || '').split(',').map(p => p.replace(/[\s-]/g, '')).filter(Boolean);
+  if (phones.length && !(sms[0] && phones.length <= 5 && phones.every(p => /^01\d{8,9}$/.test(p)))) throw new Error('SHOP_ALERT_TO에는 휴대전화 번호를 쉼표로 나눠 다섯 개까지 적습니다. SOLAPI 설정도 필요합니다.');
+  const note = sms[0] ? createNotify({ key: sms[0], secret: sms[1], from: sms[2], pf: env.KAKAO_PF_ID, templates: { ok: env.KAKAO_T_OK, no: env.KAKAO_T_NO, ready: env.KAKAO_T_READY, out: env.KAKAO_T_OUT }, shops: phones, origin, base: env.SOLAPI_API }) : null;
   const notify = demo ? null : note; // 체험 서버에서는 남의 번호를 적을 수 있으므로 매장의 시험 발송만 나갑니다.
 
   const file = env.DB_FILE || './data/orders.db'; if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
-  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated); CREATE INDEX IF NOT EXISTS coupon ON orders(json_extract(body,\'$.review.coupon.code\')); CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL)');
+  db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated); CREATE INDEX IF NOT EXISTS coupon ON orders(json_extract(body,\'$.review.coupon.code\')); CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, until INTEGER NOT NULL)');
   let settings = tidySettings(JSON.parse(db.prepare('SELECT body FROM settings WHERE id=1').get()?.body || '{}'));
   const q = { id: db.prepare('SELECT body FROM orders WHERE id=?'), token: db.prepare('SELECT body FROM orders WHERE token=?'), all: db.prepare('SELECT body FROM orders WHERE updated>? OR json_extract(body,\'$.review.at\') IS NOT NULL ORDER BY updated DESC'),
     coupon: db.prepare('SELECT body FROM orders WHERE json_extract(body,\'$.review.coupon.code\')=?'),
@@ -45,7 +47,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
 
   // 개인정보 처리방침에 적은 보관 기간: 결제하지 않은 주문과 문의는 90일, 결제한 주문은 5년
   const old = [db.prepare("DELETE FROM orders WHERE updated<? AND json_extract(body,'$.payment') IS NULL"), db.prepare('DELETE FROM orders WHERE updated<?')];
-  const tidy = () => { old[0].run(now() - 90 * DAY); old[1].run(now() - 5 * 366 * DAY); };
+  const tidy = () => { old[0].run(now() - 90 * DAY); old[1].run(now() - 5 * 366 * DAY); db.prepare('DELETE FROM sessions WHERE until<?').run(now()); };
   tidy();
 
   const guests = new Map(), shops = new Set();
@@ -63,9 +65,12 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const limit = (key, max, ms) => { const t = now(), h = hits.get(key); if (!h || h.until < t) hits.set(key, { n: 1, until: t + ms }); else if (++h.n > max) throw new Stop('요청이 너무 잦습니다. 잠시 뒤 다시 해 주세요.', 429); };
   // 앞에 프록시가 하나 있을 때 그 프록시가 마지막에 붙인 주소만 믿습니다.
   const ipOf = req => (env.TRUST_PROXY === '1' && String(req.headers['x-forwarded-for'] || '').split(',').at(-1).trim()) || req.socket.remoteAddress;
-  const sessions = new Map(), hash = s => createHash('sha256').update(String(s)).digest();
+  const hash = s => createHash('sha256').update(String(s)).digest();
   const cookie = req => /(?:^|; )shop=([\w-]+)/.exec(req.headers.cookie || '')?.[1];
-  const isShop = req => { const c = cookie(req), until = sessions.get(c); if (until > now()) return true; sessions.delete(c); return false; };
+  // 매장 로그인. 서버를 다시 켜도 남도록 파일에 두고, 열쇠는 바꿔서 적습니다. 비밀번호를 바꾸면 모두 풀립니다.
+  const seal = c => hash(`${c}\n${env.SHOP_PASSWORD}`).toString('hex'), WEEK = 7 * DAY;
+  const until = c => c ? db.prepare('SELECT until FROM sessions WHERE id=?').get(seal(c))?.until || 0 : 0, isShop = req => until(cookie(req)) > now();
+  const admit = (res, c) => { db.prepare('INSERT INTO sessions VALUES(?,?) ON CONFLICT(id) DO UPDATE SET until=excluded.until').run(seal(c), now() + WEEK); res.setHeader('Set-Cookie', `shop=${c}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${https ? '; Secure' : ''}`); };
   const body = async req => {
     if (!/^application\/json/.test(req.headers['content-type'] || '')) throw new Stop('요청 형식이 다릅니다.', 415);
     let s = '', n = 0; for await (const c of req) { n += c.length; if (n > 20000) throw new Stop('보내신 내용이 너무 깁니다.', 413); s += c; }
@@ -81,7 +86,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const go = (res, to) => { res.writeHead(303, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
   const stream = (req, res, set, first) => {
     if (set.size >= 20) throw new Stop('열어 둔 화면이 너무 많습니다.', 429);
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); set.add(res); if (first) send(res, first);
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' }); res.flushHeaders(); set.add(res); if (first) send(res, first);
     req.on('close', () => set.delete(res));
   };
 
@@ -111,12 +116,11 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (req.method === 'POST' && a === 'login') {
         limit('l' + ip, 8, 900000); const x = await body(req);
         if (!timingSafeEqual(hash(x.password), hash(env.SHOP_PASSWORD))) throw new Stop('비밀번호가 다릅니다.', 401);
-        const s = randomBytes(32).toString('base64url'); sessions.set(s, now() + 7 * DAY);
-        res.setHeader('Set-Cookie', `shop=${s}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800${https ? '; Secure' : ''}`); return json(res, { ok: true });
+        admit(res, randomBytes(32).toString('base64url')); return json(res, { ok: true });
       }
       if (!isShop(req)) throw new Stop('매장 비밀번호로 들어와 주세요.', 401);
-      if (req.method === 'POST' && a === 'logout') { sessions.delete(cookie(req)); return json(res, { ok: true }); }
-      if (req.method === 'GET' && a === 'orders') return json(res, core.shop.list());
+      if (req.method === 'POST' && a === 'logout') { db.prepare('DELETE FROM sessions WHERE id=?').run(seal(cookie(req))); return json(res, { ok: true }); }
+      if (req.method === 'GET' && a === 'orders') { const c = cookie(req); if (until(c) < now() + WEEK - DAY) admit(res, c); return json(res, core.shop.list()); } // 켜 둔 매장 화면은 로그인이 풀리지 않게 날마다 늘립니다.
       if (req.method === 'GET' && a === 'live') return stream(req, res, shops);
       if (a === 'pos' && !b) { // 토스 포스 연결 확인과 시험 주문서
         if (!pos) return json(res, { on: false });
@@ -125,10 +129,10 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       }
       if (a === 'note' && !b) { // 손님 알림 연결 확인과 시험 발송
         if (!note) return json(res, { on: false });
-        if (req.method !== 'POST') { try { return json(res, { on: true, ok: true, live: !!notify, ...await note.check() }); } catch (e) { return json(res, { on: true, ok: false, error: e.message }); } }
-        limit('note', 10, 600000); const x = await body(req); if (!Object.hasOwn(TEMPLATES, x.kind)) throw new Stop('보낼 안내를 골라 주세요.');
+        if (req.method !== 'POST') { try { return json(res, { on: true, ok: true, live: !!notify, shops: phones.length, ...await note.check() }); } catch (e) { return json(res, { on: true, ok: false, error: e.message }); } }
+        limit('note', 10, 600000); const x = await body(req); if (!Object.hasOwn(TEMPLATES, x.kind) && !(x.kind === 'shop' && phones.length)) throw new Stop('보낼 안내를 골라 주세요.');
         const t = now() + DAY, eg = { name: '시험 발송', phone: x.phone, way: x.kind === 'out' ? 'delivery' : 'pickup', addr: '예시 빌딩 8층', date: dateOf(t), time: '15:00', total: 73200, deadline: t, token: '0'.repeat(32), lines: [{ label: '아메리카노 차갑게, 코튼' }, {}] };
-        try { return json(res, { by: await note.send(x.kind, eg, '시험으로 보내는 안내입니다.') }); } catch (e) { throw new Stop(e.message, 502); }
+        try { return json(res, x.kind === 'shop' ? { by: '문자', shops: await note.alert('new', eg) } : { by: await note.send(x.kind, eg, '시험으로 보내는 안내입니다.', 1000) }); } catch (e) { throw new Stop(e.message, 502); }
       }
       if (req.method === 'POST' && a === 'settings') { const x = await body(req), bad = settingsProblem(x); if (bad) throw new Stop(bad); settings = tidySettings(x); db.prepare('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body').run(JSON.stringify(settings)); return json(res, settings); }
       if (req.method === 'POST' && a === 'orders' && b) {

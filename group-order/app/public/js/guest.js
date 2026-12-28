@@ -18,7 +18,10 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   const ask = chat($$(sheet, '.sheet>div'), { me: 'guest', quick: Object.keys(FAQ), send: async t => { const o = await api.ask(state.token, t); hold(o); ask.set(o.messages); } });
   $$(sheet, '[data-x]').onclick = () => sheet.close(); sheet.addEventListener('close', () => reply()); sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
   function hold(o) { order = o; if (state.token !== o.token) { state.token = o.token; onState(state); listen(); } }
-  function listen() { stop?.(); stop = state.token ? api.watch(state.token, o => { const was = order?.status; order = o; ask.set(o.messages); reply(); if (o.status !== 'inquiry') { if ($$(root, '.after')) paint(was); else showOrder(); } }) : null; }
+  function listen() { stop?.(); stop = state.token ? api.watch(state.token, o => { const was = order?.status; order = o; saw(); ask.set(o.messages); reply(); if (o.status !== 'inquiry') { if ($$(root, '.after')) paint(was); else showOrder(); } }) : null; }
+  // 주문 화면을 보고 계실 때 온 답은 읽으신 것으로 적습니다. 못 보신 답만 문자로 갑니다.
+  const saw = () => { if (!document.hidden && root.offsetParent !== null && $$(root, '.after') && order?.seenGuest < order?.messages.length) api.see(state.token).catch(() => {}); };
+  document.addEventListener('visibilitychange', saw);
   // 주문을 적는 중에 매장이 답하면 위쪽 단추로 알립니다.
   function reply() {
     const m = order?.messages || [], s = keep('asked'), n = s?.token === state.token ? s.n : 0;
