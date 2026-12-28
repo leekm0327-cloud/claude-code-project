@@ -111,8 +111,10 @@ def iced(x,y,w,h,kind='latte'): # 바닥 y+h
     o+=P(f'M{x-1} {y}V{y-h*.05}H{x+w+1}V{y}Z',.9,K)+P(f'M{x+w*.04} {y-h*.05}V{y-h*.078}H{x+w*.96}V{y-h*.05}',.7,K)
     return o+P(f'M{x+w*.67} {y-h*.085}L{x+w*.74} {y-h*.42}',w*.1)
 def tray(x,y,w,h,logo=0): return P(f'M{x} {y}H{x+w}V{y+h}H{x}Z',1,K)+P(f'M{x} {y+1.8}H{x+w}',.35)+(LG(x+w/2-logo/2,y+h/2-logo*.31+.6,logo,RED) if logo else '')
-def hot(x,y,w,h):
-    k=w*.13; return P(f'M{x} {y}H{x+w}L{x+w-k} {y+h}H{x+k}Z',1,K)+P(f'M{x+k*.3} {y+h*.28}H{x+w-k*.3}L{x+w-k*.74} {y+h*.76}H{x+k*.74}Z',.5,S)+P(f'M{x-1.2} {y}V{y-h*.07}H{x+w+1.2}V{y}Z',1,K)+P(f'M{x+w*.03} {y-h*.07}L{x+w*.08} {y-h*.17}H{x+w*.92}L{x+w*.97} {y-h*.07}',1,K)
+WHITE='#FFFFFE' # 종이의 흰색 그대로 비워 둘 곳
+def hot(x,y,w,h=None,ly=None,lw=None): # 하얀 10oz 종이컵, 가운데 로고, 납작한 뚜껑. ly는 로고 가운데 높이(0..1)
+    h=h or w*1.08; k=min(w*.15,h*.14); g=w*(lw or .6); t=y+h*(ly or .5)-g*.38
+    return P(f'M{x} {y}H{x+w}L{x+w-k} {y+h}H{x+k}Z',.9,WHITE)+LG(x+w/2-g/2,t,g,RED)+P(f'M{x-1} {y}V{y-w*.075}H{x+w+1}V{y}Z',.9,WHITE)+P(f'M{x+w*.05} {y-w*.075}V{y-w*.13}H{x+w*.95}V{y-w*.075}',.8,WHITE)
 def sleeve4(x,y,w,h): # 캐리어
     return P(f'M{x} {y}H{x+w}L{x+w-2.4} {y+h}H{x+2.4}Z',1,K)+P(f'M{x+.4} {y+h*.24}H{x+w-.4}',.35)
 def windowbox(x,y,w,h): # 손잡이와 창이 있는 디저트 상자, 손잡이 꼭대기 y
@@ -120,11 +122,11 @@ def windowbox(x,y,w,h): # 손잡이와 창이 있는 디저트 상자, 손잡이
 # 옆모습의 짐: 로고 상자 위에 아이스 음료와 열린 디저트 상자
 def load_side():
     o=P('M97 154H163V177H97Z',1,K)+P('M95.6 154H164.4V159H95.6Z',1,K)+LG(137,161.4,18,RED)
-    o+=iced(99.4,121,13.6,33,'latte')+iced(115.2,121,13.6,33,'black')
+    o+=iced(98.6,121,13.4,33,'latte')+hot(113.4,134.6,17,19.4)
     o+=fin(137,137,8.6,20,-7)+fin(158.4,138.6,7.6,17,9,'nut')+tart(148.6,134.6,11.4,'pecan',8)+tray(131.4,143,31.4,11)
     return o
 def loads_back():
-    c=iced(57.4,192.4,13,26,'latte')+iced(73.4,192.4,13,26,'black')+P('M70 213V188Q70 182.6 72 182.6T74 188V213',.9,K)+sleeve4(53.6,209,37,14)
+    c=hot(55.6,194,15.4,28,.29)+iced(73.4,192.4,13,26,'latte')+P('M70 213V188Q70 182.6 72 182.6T74 188V213',.9,K)+sleeve4(53.6,209,37,14)
     b=windowbox(116.4,182,37,38)+tart(127.4,206.6,8.6,'egg')+tart(143.4,206.6,8.6,'pecan',10)
     return c+b
 def latte(x,y,r,sy=.5):
@@ -267,9 +269,9 @@ def arm(m):
     d=P('M33 288L39.4 263Q41 248 46 240Q50.6 235.6 53.8 240.4L53.6 257Q60 252.6 68 247.2Q73.4 245 74.4 249Q74 252.6 67.4 257.4Q59.6 263.4 57 273L51 293Z',1,K)+P('M53.6 257Q51 260 50.4 264',.7)+P('M31.4 276L58.6 285L36 372H-22L6 322Z',1,S)+P('M29.6 282.4L56.6 291.4',.9,s=K)
     return f'<g transform="translate(208 0) scale(-1 1)">{d}</g>' if m else d
 def pov2():
-    st=''.join(f'<circle cx="{a}" cy="{b}" r="{r}" fill="{K}" stroke="none"/>' for a,b,r in[(136.6,190,24),(111,214,20),(146,215,18)])+P('M56 158H108V222H56Z',6,K,K)+P('M74 160L75.6 139M100 164L101 148',9,K,K)+P('M50 218H158V278H50Z',5,K,K)
-    st+=iced(57,164,25,58,'latte')+iced(84.6,170,22,52,'black')
-    st+=fin(116,196,14,38,-6)+tart(136.6,190,19.4,'pecan',6)+tart(111,214,15.6,'egg')+tart(146,215,14,'corn')
+    st=''.join(f'<circle cx="{a}" cy="{b}" r="{r}" fill="{K}" stroke="none"/>' for a,b,r in[(138.6,190,23),(122,214,16),(146,215,18)])+P('M56 158H108V222H56Z',6,K,K)+P('M74 160L75.6 139M96 184L96 182',9,K,K)+P('M50 218H158V278H50Z',5,K,K)
+    st+=iced(55,164,24,58,'latte')+hot(80.4,188.6,31,33.6)
+    st+=fin(119,194,13,38,-6)+tart(138.6,190,18.4,'pecan',6)+tart(122,214.6,13,'egg')+tart(146,215,14,'corn')
     st+=P('M52 220H156V276H52Z',1.3,K)+P('M50 220H158V225H50Z',1.3,K)+LG(86,234,36,RED)
     return st+halo(arm(0)+arm(1),4)
 def bag(x,y,w,h,z=True): # 로고 있는 종이봉투, 손잡이 꼭대기가 (x+w/2, y)
@@ -284,7 +286,7 @@ def coat(logo=False): # 처음 뒷모습: 옷 전체를 한 색으로
     hL=P('M66.8 177.4L72.4 179Q73.4 183.4 71 186.6Q67.8 188.6 65.6 186Q64.8 181.4 66.8 177.4Z',.8,K); hR=P('M141.2 177.4L135.6 179Q134.6 183.4 137 186.6Q140.2 188.6 142.4 186Q143.2 181.4 141.2 177.4Z',.8,K)
     neck=P('M100.4 113V122.6Q104 125.4 107.6 122.6V113Z',.8,K)
     head=P('M104 93.6Q94 94 93.4 104Q92.8 111 92 116.6Q98 119.6 104 119.4T116 116.6Q115.2 111 114.6 104Q114 94 104 93.6Z',.8,S)+P('M104.6 95Q101 98 100.4 104M97.6 108L97 117.4M110.6 108L111 117.4M104 110V118.6',.35,s=K)
-    c=G(66,184,1,iced(-10.4,12,14.4,29,'latte')+iced(7.2,12,14.4,29,'black')+P('M3.4 34V4Q3.4 -1.6 5.6 -1.6T7.8 4V34',.9,K)+sleeve4(-15,30,41,15.6))
+    c=G(66,184,1,hot(-13,12.4,16.6,31,.3)+iced(7.2,12,14.4,29,'black')+P('M3.4 34V4Q3.4 -1.6 5.6 -1.6T7.8 4V34',.9,K)+sleeve4(-15,30,41,15.6))
     b=bag(123,184,34,34) if logo else windowbox(119,184,40,42)+tart(134.6,210.6,8.4,'egg')+tart(149.4,210.6,8.4,'pecan',10)
     return halo(legs+shoes+c.replace('<defs>','')+b+hL+hR+aL+aR+neck+coat+det+head,5)
 
@@ -303,7 +305,7 @@ def van():
     glass='M22 172Q22 169.4 24.6 169.4H102V200H22Z'; front='M108 169.4H128Q133 169.4 136 173.4L153.6 200H108Z'
     o+=f'<defs><clipPath id="g1"><path d="{glass}"/></clipPath><clipPath id="g2"><path d="{front}"/></clipPath></defs>'
     o+=P(glass,.1,K,K)+P(front,.1,K,K)
-    fill=iced(27,177.4,11.6,23.6,'latte')+iced(40.4,177.4,11.6,23.6,'black')
+    fill=iced(25.6,177.4,11.6,23.6,'latte')+hot(38.6,184,14.6,16.6)
     fill+=fin(59.4,190,8.4,22,-6)+tart(72.6,187.8,11.4,'pecan',6)+fin(97,191,8,20,6,'nut')+tart(88,192,9.4,'egg')
     o+=f'<g clip-path="url(#g1)">{fill}</g><g clip-path="url(#g2)">{driver(121.6,184.6,.72)}{P("M137.4 201L143.4 189",1.6)}</g>'
     kn=lambda d,w=.6:P(d,w,s=K)
@@ -325,7 +327,7 @@ def table():
     ch=''.join(P(f'M{x} 196V166Q{x} 160 {x+6} 160H{x+24}Q{x+30} 160 {x+30} 166V196',.9,K)+P(f'M{x+3} 180H{x+27}',.35) for x in(38,89,140))
     top=P('M12 188H196L230 256H-22Z',1.1,K)
     it=plate(150,206,18)+ptart(150,206,12.4,'pecan')+latte(60,203,11)
-    it+=iced(97,183,17,37,'latte')
+    it+=iced(86,180,16,37,'latte')+hot(107,196.4,21)
     it+=plate(48,237,22)+pfin(41,238,10,22,'plain')+pfin(56,237,10,22,'nut')
     it+=latte(158,235,13.6)+plate(106,239,19)+ptart(106,239,13.6,'egg')
     return win+ch+top+it+P('M-4 256H212',1.1)
