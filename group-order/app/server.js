@@ -108,7 +108,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (req.method === 'POST' && a === 'cancel') { limit('c' + ip, 10, 600000); return json(res, core.forGuest(await core.guest.cancel(t))); }
       if (req.method === 'POST' && a === 'review') { limit('r' + ip, 10, 600000); return json(res, core.forGuest(core.guest.review(t, await body(req)))); }
       if (req.method === 'POST' && a === 'pay' && kcp) {
-        limit('p' + ip, 30, 600000); const x = await body(req), o = core.guest.toPay(t);
+        limit('p' + ip, 30, 600000); const x = await body(req), o = core.guest.toPay(t, x.method);
         return json(res, await kcp.open(o, x.method, x.phone === true, origin || `http://${req.headers.host}`).catch(e => { console.error('KCP 거래등록', e.message, e.cause?.message || ''); throw new Stop('결제창을 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.', 502); }));
       }
       if (req.method === 'POST' && a === 'demo-pay' && demo) { const o = core.guest.see(t); return json(res, core.forGuest(await core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' })))); }

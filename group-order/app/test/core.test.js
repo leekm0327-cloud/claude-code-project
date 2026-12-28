@@ -122,3 +122,12 @@ test('1인 포장은 하나에 500원, 디저트를 모두 담을 만큼만', ()
   const { core, input } = setup(at(TUE, '09:00')), o = core.guest.order(input({ qty: { 'ame-ice-cotton': 20, fpl: 20, teg: 20, plate: 20 } }));
   a.equal(o.total, 100000 + 64000 + 68000 + 10000); a.equal(o.desserts, 40); a.equal(o.cups, 20); a.equal(o.lines.at(-1).label, '디저트 1인 포장');
 });
+
+test('카드 한도를 넘는 주문은 계좌이체로만 결제한다', async () => {
+  const { core, ok } = setup(), many = n => ({ date: '2027-01-15', qty: { 'ame-ice-cotton': n } }), edge = RULES.cardMax / 5000;
+  const at0 = await ok(many(edge)); a.equal(at0.total, RULES.cardMax); a.equal(core.guest.toPay(at0.token, 'CARD').id, at0.id);
+  const over = await ok(many(edge + 1)); a.throws(() => core.guest.toPay(over.token, 'CARD'), /1,000,000원까지.*계좌이체/); a.equal(core.guest.toPay(over.token, 'TRANSFER').id, over.id); });
+test('매장도 결제한 날부터 3개월을 넘겨 시간을 바꿀 수 없다', async () => {
+  const { core, env, ok, paid } = setup(), move = (o, date) => core.shop.act(o.id, 'time', { date, time: '15:00' });
+  const o = await ok(); await rej(() => move(o, '2027-04-13'), /4월 12일\(월\)까지/); a.equal((await move(o, '2027-04-12')).date, '2027-04-12');
+  const p = await paid(); env.t += 86400000 * 0.2; a.equal((await move(p, '2027-04-10')).date, '2027-04-10'); env.t = at('2027-02-20', '08:00'); await rej(() => move(p, '2027-04-13'), /까지의 날짜/); a.equal((await move(p, '2027-04-12')).date, '2027-04-12'); });
