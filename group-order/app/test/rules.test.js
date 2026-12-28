@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import * as R from '../public/shared/rules.js';
-import { MENU, SETS, share } from '../public/shared/menu.js';
+import { MENU, SETS, SET_DESSERTS, share } from '../public/shared/menu.js';
 const eq = assert.equal;
 const D = (qty, price = 5000) => ({ kind: 'drink', price, qty }), F = qty => ({ kind: 'dessert', price: 3200, qty });
 const run = (date, time, lines, now, way = 'pickup') => R.check({ way, date, time, lines }, R.at(...now));
@@ -34,5 +34,5 @@ test('세트는 인원수만큼 빠짐없이 나뉘고 값은 메뉴 가격의 �
   for (const parts of [{ a: 1 }, { a: 1, b: 1 }, { a: 7, b: 13 }, { a: 1, b: 1, c: 1, d: 1 }]) for (let n = 1; n <= 200; n++) eq(Object.values(share(parts, n)).reduce((a, b) => a + b, 0), n);
   assert.deepEqual(share({ a: 1, b: 1 }, 15), { a: 8, b: 7 });
   const price = id => MENU.find(m => m.id === id).price;
-  assert.deepEqual(SETS.map(s => price(s.drink) + price(s.dessert)), [8200, 8400, 9000, 9200]);
+  assert.deepEqual(SETS.flatMap(s => SET_DESSERTS.map(d => price(s.drink) + price(d))), [8200, 8400, 9000, 9200]);
 });
