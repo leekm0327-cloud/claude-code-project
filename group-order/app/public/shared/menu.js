@@ -36,7 +36,7 @@ export function share(parts, n) {
   for (const x of [...out].sort((a, b) => b.rest - a.rest)) if (left-- > 0) x.n++;
   return Object.fromEntries(out.map(x => [x.id, x.n]));
 }
-export const TEMPS = { ice: '차갑게', hot: '따뜻하게' };
+export const TEMPS = { hot: 'HOT', ice: 'ICE' };
 export const tempsOf = m => Object.keys(TEMPS).filter(t => !m.temps || m.temps.includes(t));
 // 이름과 설명은 공식몰을 따랐습니다.
 export const BEANS = [

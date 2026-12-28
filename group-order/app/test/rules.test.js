@@ -39,6 +39,6 @@ test('세트는 인원수만큼 빠짐없이 나뉘고 값은 메뉴 가격의 �
 
 test('한쪽 온도만 되는 음료와 원두를 고르지 않는 음료', () => {
   const l = toLines({ 'whi-ice': 2, 'whi-hot': 3, 'som-hot': 1, 'esp-ice-cotton': 4, 'esp-hot-cotton': 1, 'mat-ice-cotton': 5 });
-  assert.deepEqual(l.map(x => [x.label, x.qty, x.price]), [['에스프레소 따뜻하게, 코튼', 1, 5000], ['화이트 차갑게', 2, 6500], ['솜 따뜻하게', 1, 6000]]);
+  assert.deepEqual(l.map(x => [x.label, x.qty, x.price]), [['에스프레소 HOT, 코튼', 1, 5000], ['화이트 ICE', 2, 6500], ['솜 HOT', 1, 6000]]);
   eq(new Set(MENU.map(m => m.id)).size, MENU.length);
 });
