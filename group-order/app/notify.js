@@ -1,5 +1,5 @@
-// 손님에게 보내는 안내. 솔라피(SOLAPI)로 카카오 알림톡이나 문자를 보냅니다.
-// 카카오에서 승인받은 템플릿 번호를 넣은 안내는 알림톡으로, 나머지는 문자로 나갑니다.
+// 손님과 매장에 보내는 안내. 솔라피(SOLAPI)로 카카오 알림톡만 보냅니다.
+// 솔라피는 해외 서버의 문자를 막습니다. 문자 대체 발송을 켜면 알림톡까지 거절되므로 끕니다.
 import { createHmac, randomBytes } from 'node:crypto';
 import { at, say } from './public/shared/rules.js';
 
@@ -14,8 +14,9 @@ export const TEMPLATES = {
 ▶ 받으실 곳: #{장소}
 ▶ 합계: #{금액}
 ▶ 결제 마감: #{마감}
+▶ 주문 번호: #{주문번호}
 
-주문 화면에서 마감 전까지 결제해 주세요. 그때까지 결제하지 않으시면 주문이 취소됩니다.
+주문하신 화면에서 마감 전까지 결제해 주세요. 화면을 닫으셨다면 니트커피 단체주문 사이트의 '주문 찾기'에 주문 번호와 휴대전화 번호를 적으시면 됩니다. 마감까지 결제하지 않으시면 주문이 취소됩니다.
 
 문의 ${SHOP}`],
   no: ['주문 취소', `[니트커피] 주문이 취소되었습니다
@@ -62,28 +63,39 @@ export const TEMPLATES = {
 문의 ${SHOP}`],
   say: ['매장 답장', `[니트커피] 매장에서 답을 남겼습니다
 
-#{이름} 님, 단체주문에 남긴 매장의 답입니다.
+#{이름} 님, 단체주문 대화에 매장의 답이 있습니다.
 
-#{답}
+▶ 받으실 때: #{일시}
+▶ 주문 번호: #{주문번호}
 
-답장은 주문 화면에서 보내실 수 있습니다.
+주문하신 화면에서 확인해 주세요. 화면을 닫으셨다면 니트커피 단체주문 사이트의 '주문 찾기'에 주문 번호와 휴대전화 번호를 적으시면 됩니다.
 
 문의 ${SHOP}`],
+  // 매장 휴대전화로 보내는 알림. 주문한 손님의 연락처는 넣지 않습니다.
+  shop: ['매장 알림', `[니트커피] 단체주문 상태 알림
+
+매장에서 확인할 단체주문이 있습니다.
+
+▶ 상태: #{상태}
+▶ 받으실 때: #{일시}
+▶ 받는 방법: #{방법}
+▶ 주문 내용: #{메뉴}
+▶ 합계: #{금액}
+▶ 주문 번호: #{주문번호}
+
+받기 한 시간 전까지 확정하지 않은 주문은 자동으로 취소됩니다.`],
 };
-// 매장 휴대전화로 보내는 알림. 주문한 손님의 연락처는 넣지 않습니다.
-const ALERTS = {
-  new: ['새 단체주문', '확인하고 확정해 주세요. 받기 한 시간 전까지 확정하지 않으면 자동으로 취소됩니다.'],
-  late: ['아직 확정하지 않은 주문', '받기 한 시간 전이 되면 자동으로 취소됩니다. 지금 확인해 주세요.'],
-  cancel: ['손님이 취소했습니다', '만들고 있었다면 멈춰 주세요.'],
-};
+const ALERTS = { new: '새 주문, 확정 대기', late: '아직 확정하지 않은 주문', cancel: '손님이 취소한 주문' };
+// 결제 화면으로 이어질 수 있는 안내에는 단추를 달지 않습니다. 카카오는 등록된 결제업체에만 허용합니다.
+const LINKED = ['no', 'ready', 'out', 'time', 'refund'];
+const FAILED = { 3104: '카카오톡을 쓰지 않는 번호입니다.', 3107: '알림톡을 막아 두었거나 카카오톡을 한동안 쓰지 않은 번호입니다.' };
 const won = n => n.toLocaleString('ko-KR') + '원';
 const values = (o, why, amount) => ({
-  이름: o.name, 일시: say(at(o.date, o.time)), 장소: o.way === 'delivery' ? o.addr : '니트커피 매장',
-  금액: won(o.total), 마감: o.deadline ? say(o.deadline) : '-', 메뉴: o.lines[0].label + (o.lines.length > 1 ? ` 외 ${o.lines.length - 1}가지` : ''), 이유: why || '준비가 어려운 시간입니다.', 답: why, 환불금액: won(amount || 0),
+  이름: o.name, 주문번호: o.id, 방법: o.way === 'delivery' ? '배달' : '픽업', 일시: say(at(o.date, o.time)), 장소: o.way === 'delivery' ? o.addr : '니트커피 매장',
+  금액: won(o.total), 마감: o.deadline ? say(o.deadline) : '-', 메뉴: o.lines[0].label + (o.lines.length > 1 ? ` 외 ${o.lines.length - 1}가지` : ''), 이유: why || '준비가 어려운 시간입니다.', 환불금액: won(amount || 0),
 });
-const fill = (t, v) => t.replace(/#\{([^}]+)\}/g, (_, k) => v[k]);
 
-export function createNotify({ key, secret, from, pf, templates = {}, shops = [], origin, base = 'https://api.solapi.com' }) {
+export function createNotify({ key, secret, from, pf, templates = {}, shops = [], base = 'https://api.solapi.com' }) {
   async function call(method, path, body) {
     const date = new Date().toISOString(), salt = randomBytes(16).toString('hex'), signature = createHmac('sha256', secret).update(date + salt).digest('hex');
     let r; try { r = await fetch(base + path, { method, signal: AbortSignal.timeout(8000), headers: { Authorization: `HMAC-SHA256 apiKey=${key}, date=${date}, salt=${salt}, signature=${signature}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }); }
@@ -93,25 +105,29 @@ export function createNotify({ key, secret, from, pf, templates = {}, shops = []
     return j;
   }
   const mobile = p => { const n = String(p ?? '').replace(/\D/g, ''); if (!/^01\d{8,9}$/.test(n)) throw new Error('휴대전화 번호가 아닙니다.'); return n; };
-  const post = async messages => (await call('POST', '/messages/v4/send-many/fast', { messages, allowDuplicates: false, showMessageList: false })).failedMessageList || [];
-  const refused = bad => new Error(bad.statusMessage || `발송이 거절되었습니다. (${bad.statusCode})`);
+  const kinds = Object.keys(TEMPLATES).filter(k => pf && templates[k]);
+  // 보낸 묶음의 번호를 돌려줍니다. 카카오톡이 없는 번호인지는 나중에 result로 압니다.
+  async function post(kind, phones, v) {
+    if (!kinds.includes(kind)) throw new Error(`'${TEMPLATES[kind][0]}' 알림톡이 아직 승인되지 않았습니다.`);
+    const variables = Object.fromEntries([...TEMPLATES[kind][1].matchAll(/#\{([^}]+)\}/g)].map(([k, n]) => [k, String(v[n])]));
+    if (LINKED.includes(kind)) variables['#{주문열쇠}'] = v.주문열쇠;
+    const j = await call('POST', '/messages/v4/send-many/fast', { messages: phones.map(to => ({ to, from, type: 'ATA', kakaoOptions: { pfId: pf, templateId: templates[kind], disableSms: true, variables } })), allowDuplicates: false, showMessageList: false });
+    const bad = j.failedMessageList || []; if (bad.length >= phones.length) throw new Error(bad[0].statusMessage || `발송이 거절되었습니다. (${bad[0].statusCode})`);
+    return { by: '알림톡', group: j.groupInfo?.groupId || null, count: phones.length - bad.length };
+  }
   return {
-    shops: shops.length,
+    shops: shops.length, kinds,
     // 한 대라도 받으면 보낸 것으로 봅니다. 모두 거절되면 다시 보냅니다.
-    async alert(kind, o) {
-      const [title, todo] = ALERTS[kind], text = `[니트커피] ${title}\n\n${say(at(o.date, o.time))} ${o.way === 'delivery' ? '배달' : '픽업'}\n${o.name} 님, ${values(o).메뉴}, ${won(o.total)}\n\n${todo}\n${origin}/shop`;
-      const bad = await post(shops.map(to => ({ to, from, type: 'LMS', subject: `[니트커피] ${title}`, text }))); if (bad.length >= shops.length) throw refused(bad[0]);
-      return `${shops.length - bad.length}/${shops.length}`;
+    alert: (kind, o) => post('shop', shops, { ...values(o), 상태: ALERTS[kind] }),
+    send: async (kind, o, why, amount) => post(kind, [mobile(o.phone)], { ...values(o, why, amount), 주문열쇠: o.token }),
+    // 실제로 닿았는지 봅니다. 아직 모르면 null, 한 대라도 받았으면 ok, 모두 못 받았으면 이유를 돌려줍니다.
+    async result(group) {
+      const all = Object.values((await call('GET', `/messages/v4/list?groupId=${encodeURIComponent(group)}`)).messageList || {});
+      if (all.some(m => m.statusCode === '4000')) return { ok: true };
+      if (!all.length || all.some(m => !m.statusCode || ['2000', '3000'].includes(m.statusCode))) return null;
+      return { ok: false, error: FAILED[all[0].statusCode] || all[0].reason || `받지 못했습니다. (${all[0].statusCode})` };
     },
     // 잔액을 읽어 키가 맞는지 봅니다. 아무것도 보내지 않습니다.
-    async check() { const j = await call('GET', '/cash/v1/balance'); return { balance: Math.floor((j.balance || 0) + (j.point || 0)), kakao: Object.keys(TEMPLATES).filter(k => templates[k]) }; },
-    async send(kind, o, why, amount) {
-      const to = mobile(o.phone), v = values(o, why, amount), body = TEMPLATES[kind][1], talk = pf && templates[kind];
-      const message = talk
-        ? { to, from, type: 'ATA', kakaoOptions: { pfId: pf, templateId: templates[kind], disableSms: false, variables: { ...Object.fromEntries([...body.matchAll(/#\{[^}]+\}/g)].map(([k]) => [k, v[k.slice(2, -1)]])), '#{주문열쇠}': o.token } } }
-        : { to, from, type: 'LMS', subject: '[니트커피] 단체주문 안내', text: `${fill(body, v)}\n\n주문 화면\n${origin}/#o=${o.token}&m=1` };
-      const [bad] = await post([message]); if (bad) throw refused(bad);
-      return talk ? '알림톡' : '문자';
-    },
+    async check() { const j = await call('GET', '/cash/v1/balance'); return { balance: Math.floor((j.balance || 0) + (j.point || 0)), kakao: kinds }; },
   };
 }

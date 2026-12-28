@@ -134,6 +134,11 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       if (FAQ[body]) { add(o, 'system', FAQ[body]); if (o.messages.length - o.seenShop === 2) o.seenShop = o.messages.length; }
       store.save(o); emit(o); return o;
     },
+    // 화면을 닫은 손님이 주문 번호와 휴대전화로 다시 찾습니다. 어느 쪽이 틀렸는지는 알려 주지 않습니다.
+    find(id, phone) {
+      const o = store.get(String(id ?? '').replace(/\s/g, '').toUpperCase()), d = v => String(v ?? '').replace(/\D/g, '');
+      return o && o.phone && o.status !== 'inquiry' && d(o.phone) === d(phone) ? o : stop('주문 번호와 휴대전화 번호를 다시 확인해 주세요.', 404);
+    },
     toPay(token) { const o = mine(token); need(o, 'pay'); settled(o); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
     see(token) { const o = mine(token); if (o.seenGuest !== o.messages.length) { o.seenGuest = o.messages.length; store.save(o); emit(o); } return o; },
     quote: token => quote(mine(token)),
@@ -174,16 +179,24 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const waits = n => notify && n && !n.sent && n.tries < 4 && now() >= n.next;
   const SENDS = {
     note: { due: o => waits(o.note) && NOTE_FOR[o.note.kind].includes(o.status), send: o => notify.send(o.note.kind, o, o.note.why, o.note.amount) },
-    reply: { due: o => waits(o.reply) && o.seenGuest < o.reply.n, send: o => notify.send('say', o, o.messages.slice(o.seenGuest).filter(m => m.from === 'shop').map(m => m.text).join('\n').slice(0, 500)) },
+    reply: { due: o => waits(o.reply) && o.seenGuest < o.reply.n, send: o => notify.send('say', o) },
     alert: { due: o => waits(o.alert) && ALERT_FOR[o.alert.kind].includes(o.status), send: o => notify.alert(o.alert.kind, o) },
   };
   const syncSend = (id, k) => lock(id, async () => {
     const o = find(id); if (!SENDS[k].due(o)) return o; const n = o[k]; let done;
-    try { done = { sent: now(), by: await SENDS[k].send(o), error: null }; }
+    try { const s = await SENDS[k].send(o); done = { sent: now(), by: s.by, error: null, ...(s.group && { group: s.group, look: now() + MINUTE }) }; }
     catch (e) { const tries = n.tries + (e.unknown ? 2 : 1); done = { tries, error: e.message, next: now() + tries * MINUTE }; }
     catchUp(o); o[k] = { ...n, ...done }; store.save(o); emit(o); return o;
   });
-  const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); for (const k in SENDS) if (SENDS[k].due(o)) syncSend(o.id, k).catch(() => {}); return o; };
+  // 보낸 뒤 실제로 닿았는지 다섯 번까지 봅니다. 닿지 않았으면 보내지 못한 것으로 되돌려 매장이 전화하게 합니다.
+  const unseen = n => notify && n?.sent && n.group && now() >= n.look;
+  const syncSeen = (id, k) => lock(id, async () => {
+    const o = find(id), n = o[k]; if (!unseen(n)) return o; const looks = (n.looks || 0) + 1; let r = null; try { r = await notify.result(n.group); } catch {}
+    catchUp(o); if (o[k]?.group !== n.group) return o;
+    o[k] = r ? { ...n, group: null, ...(!r.ok && { sent: null, tries: 4, error: r.error }) } : { ...n, looks, look: now() + 2 ** looks * MINUTE, ...(looks >= 5 && { group: null }) };
+    store.save(o); if (r) emit(o); return o;
+  });
+  const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); for (const k in SENDS) if (SENDS[k].due(o)) syncSend(o.id, k).catch(() => {}); else if (unseen(o[k])) syncSeen(o.id, k).catch(() => {}); return o; };
   const confirmPayment = (...x) => settle(...x).then(kick);
   // ref: 결제창을 열 때마다 새로 붙인 번호. 승인을 요청하기 전에 hold를 남겨, 답을 못 받거나 서버가 꺼져도 두 번 결제되지 않게 합니다.
   const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
@@ -206,7 +219,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     list: () => store.all(),
     see(id) { const o = find(id); if (o.seenShop !== o.messages.length || o.review?.seen === false) { o.seenShop = o.messages.length; if (o.review) o.review.seen = true; store.save(o); emit(o); } return o; },
     say(id, t) { const o = find(id); add(o, 'shop', text(t, 1000, '메시지') || stop('내용을 적어 주세요.')); o.seenShop = o.messages.length;
-      // 손님이 화면에서 바로 보면 문자를 보내지 않도록 1분 기다립니다. 못 본 답이 쌓여도 문자는 한 번만 보냅니다.
+      // 손님이 화면에서 바로 보면 알림을 보내지 않도록 1분 기다립니다. 못 본 답이 쌓여도 알림은 한 번만 보냅니다.
       if (notify && o.phone && !(o.reply && o.seenGuest < o.reply.n)) o.reply = { n: o.messages.length, at: now(), tries: 0, next: now() + MINUTE };
       store.save(o); emit(o, `니트커피: ${o.messages.at(-1).text}`); return o; },
     act: (id, action, arg) => action === 'pos' ? syncPos(id, true) : act(id, action, arg).then(kick),

@@ -32,7 +32,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   if (sms.some(Boolean) && !(sms.every(Boolean) && /^\d{8,12}$/.test(sms[2]) && https)) throw new Error('손님 알림에는 SOLAPI_API_KEY, SOLAPI_API_SECRET, 숫자만 적은 SOLAPI_FROM과 https로 시작하는 PUBLIC_URL이 모두 필요합니다.');
   const phones = (env.SHOP_ALERT_TO || '').split(',').map(p => p.replace(/[\s-]/g, '')).filter(Boolean);
   if (phones.length && !(sms[0] && phones.length <= 5 && phones.every(p => /^01\d{8,9}$/.test(p)))) throw new Error('SHOP_ALERT_TO에는 휴대전화 번호를 쉼표로 나눠 다섯 개까지 적습니다. SOLAPI 설정도 필요합니다.');
-  const note = sms[0] ? createNotify({ key: sms[0], secret: sms[1], from: sms[2], pf: env.KAKAO_PF_ID, templates: { ok: env.KAKAO_T_OK, no: env.KAKAO_T_NO, ready: env.KAKAO_T_READY, out: env.KAKAO_T_OUT }, shops: phones, origin, base: env.SOLAPI_API }) : null;
+  const note = sms[0] ? createNotify({ key: sms[0], secret: sms[1], from: sms[2], pf: env.KAKAO_PF_ID, templates: { ok: env.KAKAO_T_OK, no: env.KAKAO_T_NO, ready: env.KAKAO_T_READY, out: env.KAKAO_T_OUT, time: env.KAKAO_T_TIME, refund: env.KAKAO_T_REFUND, say: env.KAKAO_T_SAY, shop: env.KAKAO_T_SHOP }, shops: phones, base: env.SOLAPI_API }) : null;
   const notify = demo ? null : note; // 체험 서버에서는 남의 번호를 적을 수 있으므로 매장의 시험 발송만 나갑니다.
 
   const file = env.DB_FILE || './data/orders.db'; if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
@@ -95,9 +95,10 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     if (req.method === 'POST') { // 다른 사이트에서 대신 보내는 요청 막기
       const from = req.headers.origin; if (from && from !== (origin || `http://${req.headers.host}`)) throw new Stop('허용하지 않는 요청입니다.', 403);
     }
-    if (route === 'GET config') return json(res, { pay: kcp ? kcp.test ? 'test' : 'live' : '', demo, now: now(), settings, pos: !!pos, notify: !!notify });
+    if (route === 'GET config') return json(res, { pay: kcp ? kcp.test ? 'test' : 'live' : '', demo, now: now(), settings, pos: !!pos, notify: !!notify?.kinds.includes('ok') });
     if (route === 'POST orders') { limit('o' + ip, 20, 600000); return json(res, core.forGuest(core.guest.order(await body(req)))); }
     if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
+    if (route === 'POST find') { limit('f' + ip, 10, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.find(x.id, x.phone))); }
     if (route === 'POST coupon') { limit('k' + ip, 20, 600000); return json(res, core.guest.coupon((await body(req)).code)); }
     if (area === 'mine') {
       const t = String(req.headers['x-order'] || (b === 'live' ? a : ''));
@@ -130,9 +131,9 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (a === 'note' && !b) { // 손님 알림 연결 확인과 시험 발송
         if (!note) return json(res, { on: false });
         if (req.method !== 'POST') { try { return json(res, { on: true, ok: true, live: !!notify, shops: phones.length, ...await note.check() }); } catch (e) { return json(res, { on: true, ok: false, error: e.message }); } }
-        limit('note', 10, 600000); const x = await body(req); if (!Object.hasOwn(TEMPLATES, x.kind) && !(x.kind === 'shop' && phones.length)) throw new Stop('보낼 안내를 골라 주세요.');
-        const t = now() + DAY, eg = { name: '시험 발송', phone: x.phone, way: x.kind === 'out' ? 'delivery' : 'pickup', addr: '예시 빌딩 8층', date: dateOf(t), time: '15:00', total: 73200, deadline: t, token: '0'.repeat(32), lines: [{ label: '아메리카노 차갑게, 코튼' }, {}] };
-        try { return json(res, x.kind === 'shop' ? { by: '문자', shops: await note.alert('new', eg) } : { by: await note.send(x.kind, eg, '시험으로 보내는 안내입니다.', 1000) }); } catch (e) { throw new Stop(e.message, 502); }
+        limit('note', 10, 600000); const x = await body(req); if (!Object.hasOwn(TEMPLATES, x.kind) || (x.kind === 'shop' && !phones.length)) throw new Stop('보낼 안내를 골라 주세요.');
+        const t = now() + DAY, eg = { id: 'KN000000-000000', name: '시험 발송', phone: x.phone, way: x.kind === 'out' ? 'delivery' : 'pickup', addr: '예시 빌딩 8층', date: dateOf(t), time: '15:00', total: 73200, deadline: t, token: '0'.repeat(32), lines: [{ label: '아메리카노 차갑게, 코튼' }, {}] };
+        try { const s = x.kind === 'shop' ? await note.alert('new', eg) : await note.send(x.kind, eg, '시험으로 보내는 안내입니다.', 1000); return json(res, { by: s.by, ...(x.kind === 'shop' && { shops: `${s.count}/${phones.length}` }) }); } catch (e) { throw new Stop(e.message, 502); }
       }
       if (req.method === 'POST' && a === 'settings') { const x = await body(req), bad = settingsProblem(x); if (bad) throw new Stop(bad); settings = tidySettings(x); db.prepare('INSERT INTO settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body').run(JSON.stringify(settings)); return json(res, settings); }
       if (req.method === 'POST' && a === 'orders' && b) {

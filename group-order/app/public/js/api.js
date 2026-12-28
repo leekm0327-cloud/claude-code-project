@@ -30,7 +30,7 @@ async function findAddress(host, done) {
 }
 export const guestApi = cfg => ({
   findAddress, notify: cfg.notify,
-  now, settings: () => cfg.settings, order: x => call('orders', { body: x }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), review: (token, x) => call('mine/review', { token, body: x }), coupon: code => call('coupon', { body: { code } }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
+  now, settings: () => cfg.settings, order: x => call('orders', { body: x }), find: (id, phone) => call('find', { body: { id, phone } }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), review: (token, x) => call('mine/review', { token, body: x }), coupon: code => call('coupon', { body: { code } }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
   async pay(o, method) {
     if (cfg.demo) return call('mine/demo-pay', { token: o.token, body: {} });
     if (!cfg.pay) throw new Error('온라인 결제를 준비하고 있습니다. 아래 채팅으로 알려 주시면 안내해 드리겠습니다.');

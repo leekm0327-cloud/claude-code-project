@@ -13,13 +13,21 @@ const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '�
 export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '' } = {}) {
   let order = null, stop = null, talk = null, tried = false, draft = null, set = api.settings();
   const now = () => api.now(), today = () => R.dateOf(now());
-  const bar = `<header class="bar">${logoSvg('mark')}<button type="button" class="link" data-do="ask">문의하기</button></header>`;
+  const bar = `<header class="bar">${logoSvg('mark')}<span class="tools"><button type="button" class="link" data-do="lookup">주문 찾기</button><button type="button" class="link" data-do="ask">문의하기</button></span></header>`;
   const sheet = node(`<dialog aria-label="문의하기"><div class="sheet"><header><h2>문의하기</h2><button data-x class="link">닫기</button></header><div></div></div></dialog>`);
   const ask = chat($$(sheet, '.sheet>div'), { me: 'guest', quick: Object.keys(FAQ), send: async t => { const o = await api.ask(state.token, t); hold(o); ask.set(o.messages); } });
   $$(sheet, '[data-x]').onclick = () => sheet.close(); sheet.addEventListener('close', () => reply()); sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
+  // 다른 기기에서 열었거나 화면을 닫은 손님이 주문을 다시 찾는 곳
+  const seek = node(`<dialog aria-label="주문 찾기"><div class="sheet"><header><h2>주문 찾기</h2><button type="button" data-x class="link">닫기</button></header><form class="seek" novalidate><p class="sub">카카오톡 안내에 적힌 주문 번호와 주문할 때 적은 휴대전화 번호를 적어 주세요.</p><div class="field"><label for="f-id">주문 번호</label><input id="f-id" maxlength="20" autocapitalize="characters" autocomplete="off" placeholder="KN270113-1A2B3C"></div><div class="field"><label for="f-phone">휴대전화</label><input id="f-phone" type="tel" autocomplete="tel" maxlength="20"></div><p class="bad" role="alert" hidden></p><button class="go">찾기</button></form></div></dialog>`);
+  $$(seek, '[data-x]').onclick = () => seek.close(); seek.onclick = e => { if (e.target === seek) seek.close(); };
+  $$(seek, 'form').onsubmit = async e => {
+    e.preventDefault(); const b = $$(seek, '.go'), p = $$(seek, '.bad'); b.disabled = true; p.hidden = true;
+    try { hold(await api.find($$(seek, '#f-id').value, $$(seek, '#f-phone').value)); seek.close(); e.target.reset(); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
+    catch (x) { p.textContent = x.message; p.hidden = false; } finally { b.disabled = false; }
+  };
   function hold(o) { order = o; if (state.token !== o.token) { state.token = o.token; onState(state); listen(); } }
   function listen() { stop?.(); stop = state.token ? api.watch(state.token, o => { const was = order?.status; order = o; saw(); ask.set(o.messages); reply(); if (o.status !== 'inquiry') { if ($$(root, '.after')) paint(was); else showOrder(); } }) : null; }
-  // 주문 화면을 보고 계실 때 온 답은 읽으신 것으로 적습니다. 못 보신 답만 문자로 갑니다.
+  // 주문 화면을 보고 계실 때 온 답은 읽으신 것으로 적습니다. 못 보신 답만 알림톡으로 갑니다.
   const saw = () => { if (!document.hidden && root.offsetParent !== null && $$(root, '.after') && order?.seenGuest < order?.messages.length) api.see(state.token).catch(() => {}); };
   document.addEventListener('visibilitychange', saw);
   // 주문을 적는 중에 매장이 답하면 위쪽 단추로 알립니다.
@@ -198,7 +206,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   });
   function paint(was) {
     const o = order, q = s => $$(root, s), live = ['review', 'pay', 'paid', 'making', 'ready', 'out', 'done'].includes(o.status), steps = STEPS.filter(s => s[0] !== '배달' || o.way === 'delivery'), at = steps.findIndex(s => s[1].includes(o.status)), facts = l => l.filter(Boolean).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
-    q('[data-note]').hidden = o.status !== 'review' && !o.checking; q('[data-note]').textContent = o.checking ? '다시 결제하지 마시고 잠시만 기다려 주세요. 매장에서 확인하고 이곳으로 알려 드리겠습니다.' : api.notify ? '매장에서 확정하면 휴대전화로 결제 안내를 보내 드립니다. 이 화면에서도 결제하실 수 있습니다.' : '매장에서 확정하면 이 화면에 결제 버튼이 나타납니다. 같은 기기에서 나중에 다시 들어오셔도 됩니다.';
+    q('[data-note]').hidden = o.status !== 'review' && !o.checking; q('[data-note]').textContent = o.checking ? '다시 결제하지 마시고 잠시만 기다려 주세요. 매장에서 확인하고 이곳으로 알려 드리겠습니다.' : api.notify ? '매장에서 확정하면 카카오톡으로 알려 드립니다. 결제는 이 화면에서 하시고, 화면을 닫으셨다면 위의 주문 찾기에서 다시 여실 수 있습니다.' : '매장에서 확정하면 이 화면에 결제 버튼이 나타납니다. 화면을 닫으셨다면 위의 주문 찾기에서 다시 여실 수 있습니다.';
     q('[data-head]').textContent = o.checking ? '결제 결과를 확인하고 있습니다.' : HEAD[o.status](o); q('.path').hidden = !live; q('.path').innerHTML = steps.map((s, i) => `<li class="${i <= at ? 'on' : ''} ${i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${s[0]}</li>`).join('');
     q('[data-pay]').hidden = o.status !== 'pay' || o.checking; const byBank = ['세금계산서', '현금영수증'].includes(o.proof), card = q('[data-pay-by=CARD]'), bank = q('[data-pay-by=TRANSFER]'); card.textContent = byBank ? '카드로 결제하기' : `${won(o.total)} 결제하기`; bank.textContent = byBank ? `계좌이체로 ${won(o.total)} 결제하기` : '계좌이체로 결제하기'; card.className = byBank ? 'alt' : 'go'; bank.className = byBank ? 'go' : 'alt'; bank.style.order = byBank ? -1 : 0; review();
     q('[data-when]').textContent = full(o.date, o.time); q('[data-where]').textContent = o.way === 'delivery' ? o.addr : '매장에서 받기'; q('[data-total]').textContent = won(o.total);
@@ -231,6 +239,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     update();
   });
   async function after(b, d) {
+    if (d.do === 'lookup') { $$(seek, '.bad').hidden = true; seek.showModal(); return; }
     if (d.do === 'ask') { if ($$(root, '.after')) { $$(root, '[data-chat]').scrollIntoView({ block: 'center' }); $$(root, '[data-chat] textarea').focus({ preventScroll: true }); } else openAsk(); }
     else if (d.payBy) { b.disabled = true; try { const o = await api.pay(order, d.payBy); if (o) { order = o; paint('pay'); } } catch (x) { fail(x); } b.disabled = false; }
     else if (d.do === 'quote') { try { const q = await api.quote(state.token); $$(root, '[data-extra]').innerHTML = `<p>${!order.payment ? '아직 결제 전이라 바로 취소됩니다.' : q.fee ? `지금 취소하시면 ${won(q.fee)}을 빼고 ${won(q.refund)}을 돌려드립니다.` : `지금 취소하시면 ${won(q.refund)} 전액을 돌려드립니다.`}</p><button class="alt" data-do="cancel">취소하기</button><button class="link" data-do="keep">그대로 두기</button>`; } catch (x) { fail(x); } }
@@ -239,7 +248,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     else if (d.do === 'copy') { try { await navigator.clipboard.writeText(order.review.coupon.code); b.textContent = '복사했습니다'; } catch { b.textContent = '번호를 길게 눌러 복사해 주세요'; } }
     else if (d.do === 'again') { state.token = null; order = null; onState(state); listen(); draft = null; showForm(); scrollTo(0, 0); }
   }
-  document.body.append(sheet);
+  document.body.append(sheet, seek);
   (async () => {
     if (state.token) try { order = await api.see(state.token); ask.set(order.messages); } catch (e) { if (e.status === 404) { state.token = null; onState(state); } }
     listen(); if (order && order.status !== 'inquiry') showOrder(notice); else showForm(notice);
