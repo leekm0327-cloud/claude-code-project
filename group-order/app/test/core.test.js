@@ -60,6 +60,9 @@ test('토스 포스: 받는 날 문 여는 시간에 한 번만 보내고, 실�
   s.env.t = at(WED, '06:59'); s.core.tick(); await wait(); a.equal(log.length, 0); s.env.t = at(WED, '07:00'); s.core.tick(); await wait(); a.equal(log.length, 1); a.equal(s.store.get(o.id).pos.error, '끊김');
   s.env.t += 60000; s.core.tick(); await wait(); a.equal(log.length, 1); bad = false; s.env.t += 60000; s.core.tick(); await wait(); s.core.tick(); await wait(); a.equal(log.length, 2); a.equal(s.store.get(o.id).pos.id, '77');
   await s.core.guest.cancel(o.token); await wait(); a.equal(log.at(-1), 'cancel 77'); a.equal(s.store.get(o.id).pos.cancelled, true); a.equal(s.core.forGuest(s.store.get(o.id)).pos, undefined); });
+test('토스 포스: 체험 결제 주문은 저절로 들어가지 않고, 매장이 눌러야 들어간다', async () => {
+  let n = 0; const s = setup(undefined, { pos: { send: async () => { n++; return 5; }, cancel: async () => {} } }), o = await s.ok(); await s.core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' }));
+  await wait(); s.env.t += 3600000; s.core.tick(); await wait(); a.equal(n, 0); await s.core.shop.act(o.id, 'pos'); await s.core.shop.act(o.id, 'pos'); a.equal(n, 1); a.equal(s.store.get(o.id).pos.id, '5'); });
 
 const done = async (s, x) => { const o = await s.paid(x); for (const k of ['make', 'ready', 'done']) await s.core.shop.act(o.id, k); return o; };
 const good = { stars: 2, text: '따뜻하게 잘 도착했습니다.' };

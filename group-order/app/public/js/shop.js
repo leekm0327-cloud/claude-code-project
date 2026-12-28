@@ -1,5 +1,5 @@
 import * as R from '../shared/rules.js';
-import { STATUS, LIVE, NOTE_FOR } from '../shared/core.js';
+import { STATUS, LIVE, NOTE_FOR, isTrial } from '../shared/core.js';
 import { BEANS, MENU } from '../shared/menu.js';
 import { logoSvg } from './logo.js';
 import { esc, $$, chat, tel, stars } from './ui.js';
@@ -76,7 +76,7 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
   }
   const noteText = o => [guestNote(o), o.reply && !o.reply.sent && o.reply.tries >= 4 && o.seenGuest < o.reply.n ? `손님이 답을 아직 못 보셨고 알림톡도 보내지 못했습니다. ${o.reply.error}` : '', o.alert?.error && !o.alert.sent ? `매장 휴대전화로 알리지 못했습니다. ${o.alert.error}` : ''].filter(Boolean).join(' ');
   const guestNote = o => !o.note || !NOTE_FOR[o.note.kind].includes(o.status) ? '' : o.note.sent ? `손님께 ${o.note.by}으로 안내를 보냈습니다.` : o.note.error ? `손님께 안내를 보내지 못했습니다. ${o.note.error} ${lost(o) ? '전화로 직접 알려 주세요.' : '자동으로 다시 보냅니다.'}` : '';
-  const posText = o => !o.payment || !api.pos ? '' : o.pos?.cancelled ? '토스 포스에서도 취소했습니다.' : o.pos?.id ? (o.payment.refunded ? '토스 포스에 넣은 뒤 일부를 환불했습니다. 포스 매출은 직접 맞춰 주세요.' : '토스 포스에 넣고 주문서를 뽑았습니다.') : o.pos?.error ? `토스 포스에 넣지 못했습니다: ${o.pos.error}. 자동으로 다시 시도합니다.` : LIVE.includes(o.status) ? '토스 포스에는 받는 날 문 여는 시간에 자동으로 들어갑니다.' : '';
+  const posText = o => !o.payment || !api.pos ? '' : o.pos?.cancelled ? '토스 포스에서도 취소했습니다.' : o.pos?.id ? (o.payment.refunded ? '토스 포스에 넣은 뒤 일부를 환불했습니다. 포스 매출은 직접 맞춰 주세요.' : '토스 포스에 넣고 주문서를 뽑았습니다.') : o.pos?.error ? `토스 포스에 넣지 못했습니다: ${o.pos.error}.${isTrial(o) ? '' : ' 자동으로 다시 시도합니다.'}` : LIVE.includes(o.status) ? isTrial(o) ? '체험 주문이라 토스 포스에 자동으로 들어가지 않습니다. 누르면 0원으로 들어가고 주문서가 나옵니다.' : '토스 포스에는 받는 날 문 여는 시간에 자동으로 들어갑니다.' : '';
   const rv = o => { const v = o.review; return `<div class="rv"><p><span class="stars" role="img" aria-label="별점 ${v.stars}점">${stars(v.stars)}</span></p><p>${esc(v.text)}</p><p class="sub">${[v.coupon ? `${won(v.coupon.amount)} 쿠폰을 드린 후기` : '', v.open ? '소개해도 좋다고 하셨습니다' : '소개는 허락하지 않으셨습니다'].filter(Boolean).join('. ')}</p></div>`; };
   function reviews() {
     shownId = 'revs'; const l = [...orders.values()].filter(o => o.review).sort((a, b) => b.review.at - a.review.at), avg = l.reduce((a, o) => a + o.review.stars, 0) / l.length;
