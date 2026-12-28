@@ -27,6 +27,7 @@ export class Stop extends Error { constructor(m, status = 400) { super(m); this.
 const stop = (m, s) => { throw new Stop(m, s); };
 const text = (v, max, name) => { const s = String(v ?? '').trim(); if (s.length > max) stop(`${name}은 ${max}자까지 적으실 수 있습니다.`); return s; };
 
+export const isTrial = o => !!o.payment?.ref?.startsWith('demo-');
 export function createCore({ store, pay, pos = null, notify = null, settings = () => tidySettings(), emit = () => {}, now = Date.now, newId, newToken, newCode }) {
   // 결제와 취소가 겹쳐 두 번 처리되지 않도록 주문마다 한 번에 하나씩만 실행합니다.
   const locks = new Map();
@@ -166,7 +167,8 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
 
   // approve: 결제사에 승인을 요청하는 함수. 금액과 마감을 먼저 확인한 뒤에만 부릅니다.
   // 토스 포스에는 받는 날 아침, 문 여는 시간에 넣습니다. 당일 주문이면 결제되는 대로 바로 넣습니다.
-  const posDue = o => pos && o.payment && LIVE.includes(o.status) && !o.pos?.id && now() >= at(o.date, hoursOf(o.date)[0]) && now() >= (o.pos?.next || 0);
+  // 체험 결제로 만든 주문은 실제 매장의 포스에 저절로 들어가지 않습니다. 매장이 '지금 넣기'를 눌러야 0원으로 들어갑니다.
+  const posDue = o => pos && o.payment && !isTrial(o) && LIVE.includes(o.status) && !o.pos?.id && now() >= at(o.date, hoursOf(o.date)[0]) && now() >= (o.pos?.next || 0);
   const posUndo = o => pos && o.status === 'cancelled' && o.pos?.id && !o.pos.cancelled && o.payment.refunded === o.payment.amount && now() >= (o.pos.next || 0);
   const syncPos = (id, force) => lock(id, async () => {
     const o = find(id), undo = posUndo(o); if (!undo && !(posDue(o) || (force && pos && o.payment && LIVE.includes(o.status) && !o.pos?.id))) return o;

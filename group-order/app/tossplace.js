@@ -1,3 +1,4 @@
+import { isTrial } from './public/shared/core.js';
 // 토스 포스에 주문을 넣고 주문서를 뽑습니다. (토스플레이스 Open API)
 // 메뉴는 포스에 등록된 상품과 묶지 않고 '임의 상품'으로 보냅니다.
 const HINT = {
@@ -23,20 +24,21 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
       try { await call('POST', `/order/orders/${encodeURIComponent(id)}/cancel?printOrderSheet=false`, { cancelledReason: '연결 확인' }); return { cleared: true }; } catch { return { cleared: false }; }
     },
     async send(o, now) {
-      const net = o.payment.amount - o.payment.refunded, supplyAmount = Math.round(net / 1.1), taxAmount = net - supplyAmount;
+      const trial = isTrial(o), list = trial ? 0 : o.subtotal ?? o.total; // 체험 주문은 매출에 잡히지 않게 0원, 결제 기록 없이 넣습니다.
+      const net = trial ? 0 : o.payment.amount - o.payment.refunded, supplyAmount = Math.round(net / 1.1), taxAmount = net - supplyAmount;
       const money = { taxAmount, supplyAmount, taxExemptAmount: 0, tipAmount: 0 };
       const body = {
         order: {
           orderKey: o.id, orderNumber: o.id.slice(-6), openedAt: new Date(now).toISOString(),
-          memo: [`단체 ${o.time} ${o.way === 'delivery' ? `배달 ${o.addr}` : '픽업'}`, o.name, o.receive, ...(o.requests || []), o.memo].filter(Boolean).join(' / ').slice(0, 250),
+          memo: [trial && '체험 주문, 만들지 마세요', `단체 ${o.time} ${o.way === 'delivery' ? `배달 ${o.addr}` : '픽업'}`, o.name, o.receive, ...(o.requests || []), o.memo].filter(Boolean).join(' / ').slice(0, 250),
           lineItems: o.lines.map(l => ({
             diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
             item: { title: l.label, category: { title: l.kind === 'drink' ? '단체주문 음료' : '단체주문 디저트' } },
-            itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: l.price, isTaxFree: false, taxInclusive: true },
+            itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: trial ? 0 : l.price, isTaxFree: false, taxInclusive: true },
           })),
-          chargePrice: { listPrice: o.subtotal ?? o.total, discountAmount: net - (o.subtotal ?? o.total), serviceChargeAmount: 0, totalAmount: net, ...money },
+          chargePrice: { listPrice: list, discountAmount: net - list, serviceChargeAmount: 0, totalAmount: net, ...money },
         },
-        payments: [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: 'NHN KCP', transactionId: o.payment.key.slice(0, 128) } }],
+        payments: trial ? [] : [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: 'NHN KCP', transactionId: o.payment.key.slice(0, 128) } }],
       };
       try { return (await call('POST', '/order/orders?printOrderSheet=true', body)).id; }
       catch (e) { // 답을 못 받았지만 이미 들어갔을 수 있으니, 다시 보내기 전에 찾아봅니다.
