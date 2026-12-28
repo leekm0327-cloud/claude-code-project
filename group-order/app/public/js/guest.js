@@ -98,7 +98,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       ${msg ? `<p class="note bad" role="alert">${esc(msg)}</p>` : ''}
       <section class="past" data-step="1" data-past hidden></section>
       <section class="first" data-step="1"><h1>어떻게 받으시나요</h1><div class="ways" id="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>PICK UP</b><em>매장에 들러 가져갈게요</em><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>DELIVERY</b><em>제가 있는 곳으로 가져다주세요</em><span>12만원부터, 배달비 없음</span></button></div><p class="bad" id="e-way" hidden></p></section>
-      <section id="who" data-step="1"><h2><label for="g-people">몇 분이 드시나요</label></h2><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><span><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}">명</span><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 40, 50].map(n => `<button type="button" data-n="${n}" aria-label="${n}명">${n}</button>`).join('')}</div></section>
+      <section id="who" data-step="1"><h2><label for="g-people">몇 분이 드시나요</label></h2><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><span><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}">명</span><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><p class="sub">길게 누르면 빨리 바뀌고, 숫자를 눌러 적어도 됩니다</p></section>
       <section id="sets" class="first" data-step="2" hidden><h2>무엇을 드릴까요</h2><div class="ways" role="group" aria-label="주문 방식" data-modes></div><div class="kit" data-kit>
         <div class="per"><h3>디저트</h3><div class="chips" role="group" aria-label="한 분에 드릴 디저트 수"><button type="button" data-per="1">한 분에 1개</button><button type="button" data-per="2">한 분에 2개</button></div></div><div class="treats" role="group" aria-label="세트 디저트" data-treats></div>
         <div class="kit" data-drink-box><h3>음료 한 잔</h3><div class="trio" role="group" aria-label="세트 음료" data-sets></div><div class="chips" role="group" aria-label="다른 음료" data-others></div><div class="kit" data-cups></div></div>
@@ -316,7 +316,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
   function update() {
     const q = s => $$(root, s), l = lines(), r = R.check({ ...draft, lines: l, closed: set.closed }, now()), some = l.length > 0, active = document.activeElement;
-    if (q('#g-people') !== active) q('#g-people').value = draft.people || ''; for (const b of root.querySelectorAll('[data-n]')) b.setAttribute('aria-pressed', String(Number(b.dataset.n) === draft.people));
+    if (q('#g-people') !== active) q('#g-people').value = draft.people || '';
     for (const e of root.querySelectorAll('[data-st]')) { const n = draft.qty[e.dataset.st] || 0, i = $$(e, 'input'); if (i !== active) i.value = n; e.classList.toggle('on', n > 0); $$(e, '[data-d="-1"]').setAttribute('aria-disabled', String(!n)); }
     const cups = (id, bean) => Object.keys(TEMPS).reduce((a, t) => a + (draft.qty[`${id}-${t}-${bean}`] || 0), 0);
     for (const e of root.querySelectorAll('[data-pick]')) { const [id, bean] = e.dataset.pick.split('-'); e.hidden = !cups(id, bean) && draft.split[id].length === 1; } // 담은 음료만 원두를 보여 줍니다.
@@ -424,6 +424,15 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
   const fail = e => { const el = $$(root, '[data-err]'); if (el) { el.textContent = e.message; el.hidden = false; el.scrollIntoView({ block: 'center' }); } };
   root.addEventListener('keydown', e => { const d = e.target.dataset?.day, by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key]; if (!d || !by) return; e.preventDefault(); let t = R.addDays(d, by); for (let i = 0; i < 8 && $$(root, `[data-day="${t}"]`)?.disabled; i++) t = R.addDays(t, by); $$(root, `[data-day="${t}"]`)?.focus(); });
+  // 인원의 −, + 는 누르고 있으면 계속 바뀝니다.
+  let held = false, hold1; const step = by => people(Math.max(1, (draft.people || 0) + Number(by))), letGo = () => clearTimeout(hold1);
+  root.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[data-p]'); held = false; letGo(); if (!b || e.button) return;
+    const more = () => { if (!b.isConnected) return; held = true; step(b.dataset.p); update(); hold1 = setTimeout(more, 90); }; hold1 = setTimeout(more, 450);
+  });
+  for (const x of ['pointerup', 'pointercancel']) addEventListener(x, letGo);
+  root.addEventListener('pointerout', e => { if (e.target.closest('[data-p]')) letGo(); });
+  root.addEventListener('contextmenu', e => { if (e.target.closest('[data-p]')) e.preventDefault(); });
   root.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset, flip = (a, x) => a.includes(x) ? a.filter(y => y !== x) : [...a, x];
     if (d.k && d.d) { draft.qty[d.k] = clamp((draft.qty[d.k] || 0) + Number(d.d)); if (!d.k.includes('-')) draft.each = false; }
@@ -434,7 +443,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       fillKit(); sets(); $$(root, `[data-brew="${id}"]`).focus({ preventScroll: true });
     } else if (d.mx) mixTo(d.mx, mixAt(d.mx) + Number(d.by));
     else if (d.mode) { mode(d.mode); $$(root, `[data-mode="${d.mode}"]`)?.focus({ preventScroll: true }); } else if (d.do === 'more') draft.more = !draft.more; else if (d.go) return go(Number(d.go)); else if (d.do === 'back') return go(draft.step - 1);
-    else if (d.p) people(Math.max(1, (draft.people || 0) + Number(d.p))); else if (d.n) people(d.n);
+    else if (d.p) { if (held && e.detail) { held = false; return; } step(d.p); }
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     else if (d.day) { draft.dated = true; pickDay(d.day); } else if (d.time) draft.time = d.time; else if (d.hour) pickHour(d.hour);
     else if (d.bean) { const [id, n, to] = d.bean.split(':'), from = draft.split[id][n]; if (to !== from) { for (const t of tempsOf(named(id))) { draft.qty[`${id}-${t}-${to}`] = draft.qty[`${id}-${t}-${from}`] || 0; draft.qty[`${id}-${t}-${from}`] = 0; } draft.split[id][n] = to; drinks(); $$(root, `[data-bean="${d.bean}"]`).focus({ preventScroll: true }); } }
