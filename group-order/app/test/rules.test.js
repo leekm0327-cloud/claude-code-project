@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import * as R from '../public/shared/rules.js';
+import { SETS, shareSet } from '../public/shared/menu.js';
 const eq = assert.equal;
 const D = (qty, price = 5000) => ({ kind: 'drink', price, qty }), F = qty => ({ kind: 'dessert', price: 3200, qty });
 const run = (date, time, lines, now, way = 'pickup') => R.check({ way, date, time, lines }, R.at(...now));
@@ -28,3 +29,10 @@ test('빈 주문', () => eq(codes(run(WED, '15:00', [], [WED, '09:00'])), 'empty
 
 test('받는 시간은 10분 간격이고 시와 분으로 나뉜다', () => { const h = R.hoursIn(SUN); assert.deepEqual(h[0], ['09', ['09:00', '09:10', '09:20', '09:30', '09:40', '09:50']]); assert.deepEqual(h.at(-1), ['18', ['18:00']]); assert.deepEqual(h.flatMap(x => x[1]), R.slots(SUN)); });
 test('바쁜 시간이면 바로 앞뒤 시간을 권한다', () => { assert.deepEqual(run(WED, '12:10', [D(30)], [TUE, '09:00']).problems.find(x => x.code === 'peak').times, ['11:50', '13:40']); });
+
+test('세트는 인원수만큼 디저트를 빠짐없이 나누고 품절된 것은 뺍니다', () => {
+  for (const s of SETS) for (let n = 1; n <= 120; n++) assert.equal(Object.values(shareSet(s, n)).reduce((a, b) => a + b, 0), n);
+  assert.deepEqual(shareSet(SETS[0], 10), { fpl: 3, teg: 3, fal: 2, tch: 2 });
+  assert.equal('teg' in shareSet(SETS[0], 10, ['teg']), false);
+  assert.equal(shareSet(SETS[2], 10, ['teg']), null); assert.equal(shareSet(SETS[1], 10, ['ame']), null);
+});

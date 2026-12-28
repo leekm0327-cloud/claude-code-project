@@ -13,6 +13,23 @@ export const MENU = [
   { id: 'tpc', name: '피칸 타르트', price: 4000, kind: 'dessert', photo: true },
   { id: 'tbf', name: '비프 타르트', price: 5500, kind: 'dessert', photo: true },
 ];
+// 세트는 음료와 디저트를 인원수만큼 한 번에 담아 주는 단추입니다. 값은 따로 정하지 않고 메뉴 가격을 더해 보여 줍니다.
+// mix: 열 분이 드실 때 디저트 개수
+export const SETS = [
+  { id: 'mix', name: '골고루 세트', note: '고르기 어려우실 때', drink: 'ame', mix: { fpl: 3, teg: 3, fal: 2, tch: 2 } },
+  { id: 'fin', name: '휘낭시에 세트', note: '', drink: 'ame', mix: { fpl: 10 } },
+  { id: 'tart', name: '타르트 세트', note: '', drink: 'ame', mix: { teg: 10 } },
+  { id: 'beef', name: '든든한 세트', note: '아침 회의나 가벼운 식사로', drink: 'ame', mix: { tbf: 10 } },
+];
+// 품절된 디저트는 빼고 남은 것으로 나눕니다. 하나도 없거나 음료가 품절이면 null
+export function shareSet(s, people, soldOut = []) {
+  const mix = Object.entries(s.mix).filter(([id]) => !soldOut.includes(id)), sum = mix.reduce((a, [, n]) => a + n, 0);
+  if (!sum || soldOut.includes(s.drink)) return null;
+  const out = mix.map(([id, n]) => ({ id, n: Math.floor(people * n / sum), rest: people * n % sum }));
+  let left = people - out.reduce((a, x) => a + x.n, 0);
+  for (const x of [...out].sort((a, b) => b.rest - a.rest)) if (left-- > 0) x.n++;
+  return Object.fromEntries(out.map(x => [x.id, x.n]));
+}
 export const TEMPS = { ice: '차갑게', hot: '따뜻하게' };
 // 이름과 설명은 공식몰을 따랐습니다.
 export const BEANS = [
