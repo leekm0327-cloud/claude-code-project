@@ -1,4 +1,4 @@
-# 가져가는 카드 시리즈(세로 50x90mm, 사방 재단 여백 1mm). python3 src/card.py && node src/card.js   필요: pip install segno numpy pillow shapely
+# 가져가는 카드 시리즈(세로 50x90mm, 사방 재단 여백 1mm). python3 src/card.py && node src/card.js && node src/card_svg.js   필요: pip install segno numpy pillow shapely
 # 앞면 네 가지(뒷모습, 옆모습, 들고 있는 눈, 자동차)에 같은 뒷면을 씁니다. 바닥 선은 앞뒤 같은 높이입니다. 그림 단위는 0.25mm입니다.
 import math,os,random,re,segno
 import numpy as np
@@ -7,7 +7,7 @@ from shapely.geometry import Polygon,Point,LineString,MultiPoint
 from shapely.ops import unary_union as U
 from shapely.affinity import affine_transform,rotate,scale,translate
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); O=R+'/build/card/'; os.makedirs(O,exist_ok=True)
-RED,KRAFT='#B3121D','#D9CBA6'
+INK,KRAFT='#1A1816','#D9CBA6'
 LP=open(R+'/assets/logo.path').read()
 LG=lambda x,y,w,c:f'<svg x="{x}" y="{y}" width="{w}" height="{w*178/234:.2f}" viewBox="-1 -1 234 178"><path fill="{c}" stroke="none" fill-rule="evenodd" d="{LP}"/></svg>'
 
@@ -30,7 +30,7 @@ K,S=KRAFT,'currentColor'
 def P(d,w=1,f='none',s='currentColor'): return f'<path d="{d}" stroke-width="{w}" fill="{f}" stroke="{s}"/>'
 def G(x,y,s,b): return f'<g transform="translate({x} {y}) scale({s})">{b}</g>'
 def halo(b,w=5):
-    h=re.sub(r'<!--t-->.*?<!--/t-->','',b).replace('currentColor',K); h=re.sub(r'stroke-width="([\d.]+)"',lambda m:f'stroke-width="{float(m[1])+w}"',h); h=h.replace('fill="none"','fill="none"'); return h.replace(RED,K)+b
+    h=re.sub(r'<!--t-->.*?<!--/t-->','',b).replace('currentColor',K); h=re.sub(r'stroke-width="([\d.]+)"',lambda m:f'stroke-width="{float(m[1])+w}"',h); h=h.replace('fill="none"','fill="none"'); return h.replace(INK,K)+b
 def tower(x,base,w,h,kind,lw=.55):
     y=base-h; o=P(f'M{x} {base}V{y}H{x+w}V{base}',lw,K)
     if kind=='grid':
@@ -78,7 +78,7 @@ def ripple(R,n=10,amp=.075,ph=0,sk=.35):
     return 'M'+'L'.join(f'{a:.2f} {b:.2f}' for a,b in o)+'Z'
 def pecan(x,y,a,l=.3,s=1): # 단위 반지름 1
     b=l*.62
-    return f'<g transform="translate({x} {y}) rotate({a}) scale({s})"><path d="M{-l} 0C{-l*.9} {-b*1.15} {l*.5} {-b*1.3} {l} 0C{l*.5} {b*1.3} {-l*.9} {b*1.15} {-l} 0Z" fill="{K}" stroke="{RED}" stroke-width=".05"/><path d="M{-l*.7} 0H{l*.7}" stroke-width=".05" stroke="{RED}"/><path d="M{-l*.5} {-b*.45}Q0 {-b*.7} {l*.45} {-b*.45}M{-l*.5} {b*.45}Q0 {b*.7} {l*.45} {b*.45}" stroke-width=".028" stroke="{RED}"/></g>'
+    return f'<g transform="translate({x} {y}) rotate({a}) scale({s})"><path d="M{-l} 0C{-l*.9} {-b*1.15} {l*.5} {-b*1.3} {l} 0C{l*.5} {b*1.3} {-l*.9} {b*1.15} {-l} 0Z" fill="{K}" stroke="{INK}" stroke-width=".05"/><path d="M{-l*.7} 0H{l*.7}" stroke-width=".05" stroke="{INK}"/><path d="M{-l*.5} {-b*.45}Q0 {-b*.7} {l*.45} {-b*.45}M{-l*.5} {b*.45}Q0 {b*.7} {l*.45} {b*.45}" stroke-width=".028" stroke="{INK}"/></g>'
 def tart(x,y,r,kind='pecan',rot=0,sy=1,lw=.8):
     # 켜켜이 접힌 물결 모양 페이스트리
     o=P(ripple(1,10,.07),lw/r,K)+''.join(P(ripple(k,10,.07*(1-(1-k)*.9),(1-k)*1.4),.28/r) for k in ((.95,.9,.85,.8) if r>12 else (.92,.83)))
@@ -124,18 +124,18 @@ def iced(x,y,w,h,kind='latte'): # 바닥 y+h
     # 납작한 뚜껑: 테두리 한 단과 낮은 윗면, 빨대는 가운데 구멍으로
     o+=P(f'M{x-1} {y}V{y-h*.05}H{x+w+1}V{y}Z',.9,K)+P(f'M{x+w*.04} {y-h*.05}V{y-h*.078}H{x+w*.96}V{y-h*.05}',.7,K)
     return o+P(f'M{x+w*.67} {y-h*.085}L{x+w*.72} {y-h*.36}',w*.1)
-def tray(x,y,w,h,logo=0): return P(f'M{x} {y}H{x+w}V{y+h}H{x}Z',1,K)+P(f'M{x} {y+1.8}H{x+w}',.35)+(LG(x+w/2-logo/2,y+h/2-logo*.31+.6,logo,RED) if logo else '')
+def tray(x,y,w,h,logo=0): return P(f'M{x} {y}H{x+w}V{y+h}H{x}Z',1,K)+P(f'M{x} {y+1.8}H{x+w}',.35)+(LG(x+w/2-logo/2,y+h/2-logo*.31+.6,logo,INK) if logo else '')
 WHITE=K # 컵은 바탕색이 비치게 선으로만
 def hot(x,y,w,h=None,ly=None,lw=None): # 10oz 종이컵, 가운데 로고, 납작한 뚜껑. ly는 로고 가운데 높이(0..1)
     h=h or w*1.08; k=min(w*.15,h*.14); g=w*(lw or .6); t=y+h*(ly or .5)-g*.38
-    return P(f'M{x} {y}H{x+w}L{x+w-k} {y+h}H{x+k}Z',.9,WHITE)+LG(x+w/2-g/2,t,g,RED)+P(f'M{x-1} {y}V{y-w*.075}H{x+w+1}V{y}Z',.9,WHITE)+P(f'M{x+w*.05} {y-w*.075}V{y-w*.13}H{x+w*.95}V{y-w*.075}',.8,WHITE)
+    return P(f'M{x} {y}H{x+w}L{x+w-k} {y+h}H{x+k}Z',.9,WHITE)+LG(x+w/2-g/2,t,g,INK)+P(f'M{x-1} {y}V{y-w*.075}H{x+w+1}V{y}Z',.9,WHITE)+P(f'M{x+w*.05} {y-w*.075}V{y-w*.13}H{x+w*.95}V{y-w*.075}',.8,WHITE)
 def sleeve4(x,y,w,h): # 캐리어
     return P(f'M{x} {y}H{x+w}L{x+w-2.4} {y+h}H{x+2.4}Z',1,K)+P(f'M{x+.4} {y+h*.24}H{x+w-.4}',.35)
 def windowbox(x,y,w,h): # 손잡이와 창이 있는 디저트 상자, 손잡이 꼭대기 y
     return P(f'M{x+w*.32} {y+8}V{y+3}Q{x+w*.32} {y} {x+w*.42} {y}H{x+w*.58}Q{x+w*.68} {y} {x+w*.68} {y+3}V{y+8}',1)+P(f'M{x} {y+8}H{x+w}V{y+h}H{x}Z',1,K)+f'<rect x="{x+3}" y="{y+11.4}" width="{w-6}" height="{h-14.8}" rx="1.4" stroke-width=".6"/>'
 # 옆모습의 짐: 로고 상자 위에 아이스 음료와 열린 디저트 상자
 def load_side():
-    o=P('M97 154H163V177H97Z',1,K)+P('M95.6 154H164.4V159H95.6Z',1,K)+LG(137,161.4,18,RED)
+    o=P('M97 154H163V177H97Z',1,K)+P('M95.6 154H164.4V159H95.6Z',1,K)+LG(137,161.4,18,INK)
     o+=iced(97.8,129.2,14,24.8,'latte')+hot(113.4,134.6,17,19.4)
     o+=fin(137,137,8.6,20,-7)+fin(158.4,138.6,7.6,17,9,'nut')+tart(148.6,134.6,11.4,'pecan',8)+tray(131.4,143,31.4,11)
     return o
@@ -296,10 +296,10 @@ def pov2():
     st=''.join(f'<circle cx="{a}" cy="{b}" r="{r}" fill="{K}" stroke="none"/>' for a,b,r in[(138.6,190,23),(122,214,16),(146,215,18)])+P('M56 176H108V222H56Z',6,K,K)+P('M71 178L72 167',9,K,K)+P('M50 218H158V278H50Z',5,K,K)
     st+=iced(54,181.4,24.6,41,'latte')+hot(80.4,188.6,31,33.6)
     st+=fin(119,194,13,38,-6)+tart(138.6,190,18.4,'pecan',6)+tart(122,214.6,13,'egg')+tart(146,215,14,'corn')
-    st+=P('M52 220H156V276H52Z',1.3,K)+P('M50 220H158V225H50Z',1.3,K)+LG(86,234,36,RED)
+    st+=P('M52 220H156V276H52Z',1.3,K)+P('M50 220H158V225H50Z',1.3,K)+LG(86,234,36,INK)
     return st+halo(arm(0)+arm(1),4)
 def bag(x,y,w,h,z=True): # 로고 있는 종이봉투, 손잡이 꼭대기가 (x+w/2, y)
-    return P(f'M{x+w*.3} {y+9}V{y+3}Q{x+w*.3} {y} {x+w*.42} {y}H{x+w*.58}Q{x+w*.7} {y} {x+w*.7} {y+3}V{y+9}',.8)+P(f'M{x} {y+8}H{x+w}L{x+w} {y+8+h}H{x}Z',.9,K)+P(f'M{x} {y+11}H{x+w}',.3)+LG(x+w*.2,y+8+h*.32,w*.6,RED)
+    return P(f'M{x+w*.3} {y+9}V{y+3}Q{x+w*.3} {y} {x+w*.42} {y}H{x+w*.58}Q{x+w*.7} {y} {x+w*.7} {y+3}V{y+9}',.8)+P(f'M{x} {y+8}H{x+w}L{x+w} {y+8+h}H{x}Z',.9,K)+P(f'M{x} {y+11}H{x+w}',.3)+LG(x+w*.2,y+8+h*.32,w*.6,INK)
 def coat(logo=False): # 처음 뒷모습: 옷 전체를 한 색으로
     legs=P('M90 200L89 236L88.6 249H96.6L99.5 226L102 200Z',.9,K)+P('M105 200L107.6 224L110.4 240L117.4 238.4L118 216L117.4 200Z',.9,K)
     shoes=P('M87.8 249H97.2L97.8 254.6Q93 257 87.4 254.8Z',.8,S)+P('M110 239.4L117.8 237.6L119.4 244.6Q116 249.6 112.4 248Z',.8,S)
@@ -422,17 +422,17 @@ LOGO_=logo
 def f1c(logo=False,k=.8): return scene(cloud(14,104,30)+cloud(168,92,26)+city(226,C0)+P('M-4 226H66M148 226H212',.6)+G(104-104*k,256-257*k,k,coat(logo))+P('M-4 256H212',1.1))+LOGO_+H1
 def f2(st): return scene(cloud(16,96,34)+city(224,C2)+P('M-4 224H212',.7)+side(st)+P('M-4 256H212',1.1))+logo+H1
 f3=lambda:scene(cloud(18,100,28)+cloud(152,88,30)+city(236,C3)+pov2())+'<h1 class="top">DELIVERY<br>&amp; PICK UP</h1>'
-COPY='<h2>한 잔부터 픽업<br>12만원부터 배달</h2>'
+COPY='<div class="cp"><p class="en">ANYWHERE</p><p class="ko">어디에서나, 스페셜티 커피와 크래프트 디저트</p></div>'
 bk=lambda copy=COPY:scene(table())+copy+f'<p class="to"><strong>QR을 찍고 편하게<br>단체주문하세요</strong><b>order.knitcoffee.co.kr</b><br>070-7717-0613<br>서울역 소월로2길 30</p>{qr(15)}'
 C4=[(2,18,44,'grid'),(22,16,78,'line'),(40,22,58,'win'),(64,18,98,'slant'),(84,21,72,'grid'),(107,27,124,'step'),(136,18,88,'grid'),(156,20,62,'fin'),(178,24,80,'line')]
 f4=lambda:scene(cloud(18,104,28)+cloud(150,96,30)+city(224,C4)+P('M-4 224H212',.6)+P('M13 238V178Q13 163 27 162L128 160.4Q137 160.4 142 166L163 196.4L184 200.6Q194 203 195 214V238Z',7,K,K)+van()+P('M-4 256H212',1.1))+logo+H1
 
 CSS=f'''@font-face{{font-family:P;src:url(file://{R}/app/public/font/pretendard.woff2);font-weight:45 920}}
-*{{box-sizing:border-box;margin:0}}@page{{size:52mm 92mm;margin:0}}html{{overflow:hidden;background:{KRAFT}}}body{{width:52mm;height:92mm;position:relative;overflow:hidden;color:{RED};background:url(file://{R}/photos/card/kraft.jpg) 0 0/52mm 92mm;font:450 2.1mm/1.6 P;word-break:keep-all;-webkit-print-color-adjust:exact}}body>*{{position:absolute;display:block}}
+*{{box-sizing:border-box;margin:0}}@page{{size:52mm 92mm;margin:0}}html{{overflow:hidden;background:{KRAFT}}}body{{width:52mm;height:92mm;position:relative;overflow:hidden;color:{INK};background:url(file://{R}/photos/card/kraft.jpg) 0 0/52mm 92mm;font:450 2.1mm/1.6 P;word-break:keep-all;-webkit-print-color-adjust:exact}}body>*{{position:absolute;display:block}}
 .logo{{width:11mm;left:20.5mm;top:6.6mm}}.sc{{position:absolute;left:0;top:0;width:52mm;height:92mm}}.top{{top:7.4mm!important;font-size:3.6mm!important}}
 h1{{left:5mm;right:5mm;top:67.4mm;text-align:center;font:800 2.9mm/1.35 'Archivo';font-stretch:125%;letter-spacing:.09em}}.line{{left:5mm;right:5mm;bottom:6.6mm;text-align:center;font:700 1.6mm/1.55 'Archivo';font-stretch:125%;letter-spacing:.08em}}
-h2{{left:5mm;right:5mm;top:6.4mm;text-align:center;font-size:3.5mm;font-weight:600;line-height:1.55;letter-spacing:-.02em}}.to{{left:5.8mm;bottom:6.6mm;line-height:1.5}}.to b{{font-weight:700}}.to strong{{display:block;font-size:2.55mm;line-height:1.35;font-weight:680;letter-spacing:-.02em;margin-bottom:1.3mm}}.qr{{right:6mm;bottom:7.2mm}}'''
+.cp{{left:4mm;right:4mm;top:7.6mm;text-align:center}}.cp .en{{font:800 4.4mm/1.2 Archivo;font-stretch:125%;letter-spacing:.07em}}.cp .ko{{font-size:1.95mm;font-weight:560;margin-top:1.5mm;letter-spacing:-.01em}}.to{{left:5.8mm;bottom:6.6mm;line-height:1.5}}.to b{{font-weight:700}}.to strong{{display:block;font-size:2.55mm;line-height:1.35;font-weight:680;letter-spacing:-.02em;margin-bottom:1.3mm}}.qr{{right:6mm;bottom:7.2mm}}'''
 FONT='https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@125,700;125,800&display=block'
-F1,F2=f1('A','C'),f2('A')
+F1,F2=fig(me_back,.86),f2me()
 for name,body in (('front1',F1),('front2',F2),('front3',f3()),('front4',f4()),('back',bk())):
     open(f'{O}{name}.html','w').write(f'<!doctype html><html lang="ko"><meta charset="utf-8"><link rel="stylesheet" href="{FONT}"><style>{CSS}</style><body>{body}</body></html>')
