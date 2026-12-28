@@ -56,7 +56,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
   const core = createCore({
     store, now, pos, notify, settings: () => settings,
-    pay: kcp || { refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
+    pay: kcp || { trial: demo, refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
     emit: o => { for (const r of guests.get(o.token) || []) send(r, core.forGuest(o)); for (const r of shops) send(r, o); },
     newId: () => { for (;;) { const id = `KN${dateOf(now()).slice(2).replaceAll('-', '')}-${randomBytes(3).toString('hex').toUpperCase()}`; if (!store.get(id)) return id; } },
     newToken: () => randomBytes(24).toString('base64url'), newCode: () => couponCode(randomBytes(8)),

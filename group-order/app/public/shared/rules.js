@@ -16,6 +16,7 @@ export const RULES = {
   maxDays: 60,
   moveDays: 89,          // 매장이 시간을 바꿀 때, 결제한 날(결제 전이면 오늘)부터 며칠 뒤까지. KCP 조건: 예약 3개월 이내(가장 짧은 3개월이 89일)
   cardMax: 1000000,      // 카드로 한 번에 결제할 수 있는 금액. KCP 조건이 바뀌면 이 숫자만 고칩니다.
+  transferMax: 2000000,  // 계좌이체로 결제할 수 있는 금액. KCP 조건: 한 계좌에서 하루 200만 원
   reviewCups: 100,       // 이 잔 수를 넘으면 사람이 확인 (제안값)
   hourCups: 60,          // 같은 한 시간에 이 잔 수를 넘으면 사람이 확인 (제안값)
   noShowMin: 30,         // 음료를 기다리는 시간
@@ -45,6 +46,10 @@ export const phoneOk = v => /^(010\d{8}|0(?!10)\d{8,10})$/.test(String(v ?? '').
 // 매장이 옮길 수 있는 가장 늦은 날짜
 export const lastMove = (o, now) => addDays(dateOf(o.payment?.at ?? now), RULES.moveDays);
 export const won = n => n.toLocaleString('ko-KR') + '원';
+// 이 금액을 결제창에서 받을 수 있는 방법. 비어 있으면 매장이 직접 결제받습니다.
+export const waysFor = total => [total <= RULES.cardMax && 'CARD', total <= RULES.transferMax && 'TRANSFER'].filter(Boolean);
+export const byShop = total => !waysFor(total).length;
+export const payMax = () => Math.max(RULES.cardMax, RULES.transferMax);
 export const say = ms => { const d = dateOf(ms), [h, m] = timeOf(ms).split(':').map(Number);
   return `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[dow(d)]}) ${h === 12 ? '낮' : h < 12 ? '오전' : '오후'} ${h % 12 || 12}시${m ? ` ${m}분` : ''}`; };
 

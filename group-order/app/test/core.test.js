@@ -131,3 +131,14 @@ test('매장도 결제한 날부터 3개월을 넘겨 시간을 바꿀 수 없�
   const { core, env, ok, paid } = setup(), move = (o, date) => core.shop.act(o.id, 'time', { date, time: '15:00' });
   const o = await ok(); await rej(() => move(o, '2027-04-13'), /4월 12일\(월\)까지/); a.equal((await move(o, '2027-04-12')).date, '2027-04-12');
   const p = await paid(); env.t += 86400000 * 0.2; a.equal((await move(p, '2027-04-10')).date, '2027-04-10'); env.t = at('2027-02-20', '08:00'); await rej(() => move(p, '2027-04-13'), /까지의 날짜/); a.equal((await move(p, '2027-04-12')).date, '2027-04-12'); });
+test('결제창 한도를 모두 넘는 주문은 매장이 직접 받고 기록한다', async () => {
+  const s = setup(), many = n => ({ date: '2027-01-15', qty: { 'ame-ice-cotton': n } }), edge = RULES.transferMax / 5000, act = (o, k, x) => s.core.shop.act(o.id, k, x);
+  const at0 = await s.ok(many(edge)); a.equal(s.core.guest.toPay(at0.token, 'TRANSFER').id, at0.id); await rej(() => act(at0, 'paidself', { method: '계좌 입금' }), /화면에서 결제/);
+  const o = await s.ok(many(edge + 1)); a.match(o.why.join(), /2,000,000원이 넘어/); a.match(o.messages.at(-1).text, /따로 알려/); for (const w of ['CARD', 'TRANSFER', undefined]) a.throws(() => s.core.guest.toPay(o.token, w), /따로 알려/);
+  a.equal(o.deadline, at('2027-01-15', '14:00')); s.env.t = at('2027-01-14', '15:01'); s.core.tick(); a.equal(s.store.get(o.id).status, 'pay'); a.equal(s.store.get(at0.id).status, 'expired');
+  await rej(() => act(o, 'paidself', { method: '카드' }), /방법/); const p = await act(o, 'paidself', { method: '계좌 입금' }); a.equal(p.status, 'paid'); a.equal(p.payment.amount, o.total); await rej(() => act(o, 'paidself', { method: '계좌 입금' }), /결제 완료/);
+  a.equal(byHand({ proof: '세금계산서', payment: p.payment }), true); a.equal(byHand({ proof: '세금계산서', payment: { method: '카드 (매장 결제)' } }), false);
+  await rej(() => s.core.guest.cancel(o.token), /매장에서 확인/); a.deepEqual(s.refunds, []); a.equal(s.store.get(o.id).owed.amount, o.total); const c = await act(o, 'gaveback'); a.equal(c.status, 'cancelled'); a.equal(c.payment.refunded, o.total); });
+test('직접 결제받을 주문은 결제하라는 알림 대신 매장의 답이 있다고 알린다', async () => {
+  const sent = [], s = setup(undefined, { notify: { send: async k => { sent.push(k); return { by: '알림톡' }; } } }), o = await s.ok({ date: '2027-01-15', qty: { 'ame-ice-cotton': 401 } });
+  await wait(); a.deepEqual(sent, []); s.env.t += 60000; s.core.tick(); await wait(); a.deepEqual(sent, ['say']); a.equal(s.store.get(o.id).status, 'pay'); });
