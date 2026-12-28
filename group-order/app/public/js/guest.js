@@ -23,18 +23,46 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   const ask = chat($$(sheet, '.sheet>div'), { me: 'guest', quick: Object.keys(FAQ), send: async t => { const o = await api.ask(state.token, t); hold(o); ask.set(o.messages); } });
   $$(sheet, '[data-x]').onclick = () => sheet.close(); sheet.addEventListener('close', () => reply()); sheet.onclick = e => { if (e.target === sheet) sheet.close(); };
   // 다른 기기에서 열었거나 화면을 닫은 손님이 주문을 다시 찾는 곳
-  const seek = node(`<dialog aria-label="주문 찾기"><div class="sheet"><header><h2>주문 찾기</h2><button type="button" data-x class="link">닫기</button></header><form class="seek" novalidate><p class="sub">카카오톡 안내에 적힌 주문 번호와 주문할 때 적은 휴대전화 번호를 적어 주세요.</p><div class="field"><label for="f-id">주문 번호</label><input id="f-id" maxlength="20" autocapitalize="characters" autocomplete="off" placeholder="KN270113-1A2B3C"></div><div class="field"><label for="f-phone">휴대전화</label><input id="f-phone" type="tel" autocomplete="tel" maxlength="20"></div><p class="bad" role="alert" hidden></p><button class="go">찾기</button></form></div></dialog>`);
+  const seek = node(`<dialog aria-label="주문 찾기"><div class="sheet"><header><h2>주문 찾기</h2><button type="button" data-x class="link">닫기</button></header><div><div class="past" data-mine hidden></div><form class="seek" novalidate><p class="sub">카카오톡 안내에 적힌 주문 번호와 주문할 때 적은 휴대전화 번호를 적어 주세요.</p><div class="field"><label for="f-id">주문 번호</label><input id="f-id" maxlength="20" autocapitalize="characters" autocomplete="off" placeholder="KN270113-1A2B3C"></div><div class="field"><label for="f-phone">휴대전화</label><input id="f-phone" type="tel" autocomplete="tel" maxlength="20"></div><p class="bad" role="alert" hidden></p><button class="go">찾기</button></form></div></div></dialog>`);
   $$(seek, '[data-x]').onclick = () => seek.close(); seek.onclick = e => { if (e.target === seek) seek.close(); };
   $$(seek, 'form').onsubmit = async e => {
     e.preventDefault(); const b = $$(seek, '.go'), p = $$(seek, '.bad'); b.disabled = true; p.hidden = true;
     try { hold(await api.find($$(seek, '#f-id').value, $$(seek, '#f-phone').value)); seek.close(); e.target.reset(); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
     catch (x) { p.textContent = x.message; p.hidden = false; } finally { b.disabled = false; }
   };
-  function hold(o) { order = o; if (state.token !== o.token) { state.token = o.token; onState(state); listen(); } }
+  // 이 기기에서 하신 주문의 열쇠를 최근 열 건까지 적어 둡니다. 새로 주문하시는 동안에도 앞 주문을 바로 여실 수 있습니다.
+  let kept = keep('orders'), past = [], last = {}, asked = keep('inquiry'); if (!Array.isArray(kept)) kept = [];
+  const note = token => { kept = [token, ...kept.filter(t => t !== token)].slice(0, 10); keep('orders', kept); };
+  const NOW = { review: '매장에서 확인하고 있습니다', pay: '확정되었습니다. 결제해 주세요', paid: '결제를 마쳤습니다', making: '만들고 있습니다', ready: '준비되었습니다', out: '배달하고 있습니다' }, ENDED = { done: '전달해 드렸습니다', cancelled: '취소된 주문입니다', expired: '취소된 주문입니다', noshow: '찾아가지 않으신 주문입니다' };
+  const saying = o => o.checking ? '결제 결과를 확인하고 있습니다' : o.messages.slice(o.seenGuest).some(m => m.from === 'shop') ? '매장에서 답을 드렸습니다' : o.status === 'pay' && o.direct ? '확정되었습니다. 결제 방법을 봐 주세요' : NOW[o.status] || ENDED[o.status];
+  const rows = l => l.map(o => `<button type="button" data-open="${esc(o.token)}"><span><b>${full(o.date, o.time)}</b>${won(o.total)} · ${saying(o)}</span><i>보기</i></button>`).join('');
+  async function recall() {
+    const l = await Promise.all(kept.map(t => api.peek(t).catch(e => e.status === 404 ? { gone: t } : null))), gone = l.filter(o => o?.gone).map(o => o.gone);
+    if (gone.length) { kept = kept.filter(t => !gone.includes(t)); keep('orders', kept); }
+    past = l.filter(o => o?.id && o.status !== 'inquiry'); showPast();
+  }
+  function showPast() {
+    const l = past.filter(o => NOW[o.status]).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)), box = $$(root, '[data-past]'), mine = $$(seek, '[data-mine]');
+    const thanks = set.review.on ? past.filter(o => o.status === 'done' && !o.review && now() - R.at(o.date, o.time) < 7 * 86400000) : [];
+    if (box) { box.hidden = !l.length && !thanks.length; box.innerHTML = (l.length ? `<h2>진행 중인 주문</h2>${rows(l.slice(0, 3))}` : '') + thanks.slice(0, 1).map(o => `<button type="button" data-open="${esc(o.token)}"><span><b>지난 주문은 어떠셨나요</b>후기를 남기시면 ${won(set.review.amount)} 쿠폰을 드립니다</span><i>보기</i></button>`).join(''); }
+    mine.hidden = !past.length; mine.innerHTML = past.length ? `<h3>이 기기에서 하신 주문</h3>${rows(past)}` : '';
+  }
+  async function openPast(token, b) {
+    b.disabled = true;
+    try { const o = await api.see(token); hold(o); seek.close(); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
+    catch (x) { $$(b, 'span').lastChild.textContent = x.message; b.disabled = false; }
+  }
+  seek.addEventListener('click', e => { const b = e.target.closest('[data-open]'); if (b) openPast(b.dataset.open, b); });
+  // 새 주문. 적다 만 주문이 있으면 이어서, 없으면 처음부터 시작합니다. 주문 전에 나누던 문의도 이어집니다.
+  async function fresh(msg = '') {
+    state.token = null; order = null; onState(state); listen(); ask.set([]); draft = null; depth = 0; showForm(msg); scrollTo(0, 0); recall();
+    if (asked) try { const o = await api.peek(asked); if (o.status !== 'inquiry') { asked = null; keep('inquiry', null); } else if (!order && $$(root, 'form.page')) { hold(o); ask.set(o.messages); reply(); } } catch {}
+  }
+  function hold(o) { order = o; if (o.status === 'inquiry') keep('inquiry', asked = o.token); else { note(o.token); if (asked === o.token) keep('inquiry', asked = null); } if (state.token !== o.token) { state.token = o.token; onState(state); listen(); } }
   function listen() { stop?.(); stop = state.token ? api.watch(state.token, o => { const was = order?.status; order = o; saw(); ask.set(o.messages); reply(); if (o.status !== 'inquiry') { if ($$(root, '.after')) paint(was); else showOrder(); } }) : null; }
   // 주문 화면을 보고 계실 때 온 답은 읽으신 것으로 적습니다. 못 보신 답만 알림톡으로 갑니다.
   const saw = () => { if (!document.hidden && root.offsetParent !== null && $$(root, '.after') && order?.seenGuest < order?.messages.length) api.see(state.token).catch(() => {}); };
-  document.addEventListener('visibilitychange', saw);
+  document.addEventListener('visibilitychange', () => { saw(); if (!document.hidden && $$(root, '[data-past]')) recall(); });
   // 주문을 적는 중에 매장이 답하면 위쪽 단추로 알립니다.
   function reply() {
     const m = order?.messages || [], s = keep('asked'), n = s?.token === state.token ? s.n : 0;
@@ -57,7 +85,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     tried = false;  set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
     const old = !draft && stash();
     if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; for (const k of ['bizName', 'bizCeo', 'cashNo']) draft[k] ||= ''; draft.cashUse ||= 'personal'; draft.warm ||= {}; draft.brew ||= {}; for (const id in draft.brew) if (Object.keys(draft.brew[id]).some(k => !k.includes('-'))) delete draft.brew[id]; draft.mode ||= 'menu'; draft.step ||= 1; }
-    if (!draft) { draft = { step: 1, people: 20, split: {}, mode: 'set', kit: null, warm: {}, brew: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', bizName: '', bizCeo: '', cashUse: 'personal', cashNo: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
+    if (!draft) { draft = { step: 1, people: 20, split: {}, mode: 'set', kit: null, warm: {}, brew: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', bizName: '', bizCeo: '', cashUse: 'personal', cashNo: '', requests: [], mine: [], receive: '', coupon: '', ...last }; draft.fresh = true; }
     for (const m of MENU) if (m.kind === 'drink' && m.bean !== false) { const s = (draft.split[m.id] || []).filter(id => on.some(b => b.id === id)); draft.split[m.id] = s.length ? s : [on[0].id]; }
     if (draft.fresh) { draft.fresh = false; draft.auto = 20; draft.qty = {}; }
     const can = new Set(itemsOf(set).map(i => i.key)); for (const k in draft.qty) if (!can.has(k)) delete draft.qty[k]; // 그사이 품절되거나 꺼진 것
@@ -68,6 +96,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const f = (k, label, attr = '') => `<div class="field"><label for="g-${k}">${label}</label><input id="g-${k}" data-f="${k}" value="${esc(draft[k])}" aria-describedby="e-${k}" ${attr}><p class="bad" id="e-${k}" hidden></p></div>`;
     root.innerHTML = `${bar}<form class="page" novalidate><div class="main"><nav class="steps" aria-label="주문 순서">${PAGES.map((x, i) => `<button type="button" data-go="${i + 1}"><i>${i + 1}</i>${x}</button>`).join('')}</nav>
       ${msg ? `<p class="note bad" role="alert">${esc(msg)}</p>` : ''}
+      <section class="past" data-step="1" data-past hidden></section>
       <section class="first" data-step="1"><h1>어떻게 받으시나요</h1><div class="ways" id="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>PICK UP</b><em>매장에 들러 가져갈게요</em><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>DELIVERY</b><em>제가 있는 곳으로 가져다주세요</em><span>12만원부터, 배달비 없음</span></button></div><p class="bad" id="e-way" hidden></p></section>
       <section id="who" data-step="1"><h2><label for="g-people">몇 분이 드시나요</label></h2><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><span><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}">명</span><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 40, 50].map(n => `<button type="button" data-n="${n}" aria-label="${n}명">${n}</button>`).join('')}</div></section>
       <section id="sets" class="first" data-step="2" hidden><h2>무엇을 드릴까요</h2><div class="ways" role="group" aria-label="주문 방식" data-modes></div><div class="kit" data-kit>
@@ -359,14 +388,14 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     if (draft.step < 4) return go(draft.step + 1);
     const r = update(), err = $$(root, '[data-err]');
     const btns = root.querySelectorAll('.go'); btns.forEach(b => { b.disabled = true; });
-    try { hold(await api.order({ ...draft, qty: qty(), addr: place(), coupon: cutOf(r.total) ? draft.cp.code : undefined, memo: [...draft.mine, draft.memo.trim()].filter(Boolean).join(', ').slice(0, 300), token: order?.status === 'inquiry' ? state.token : undefined })); draft.cp = null; stash(null); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
+    try { hold(await api.order({ ...draft, qty: qty(), addr: place(), coupon: cutOf(r.total) ? draft.cp.code : undefined, memo: [...draft.mine, draft.memo.trim()].filter(Boolean).join(', ').slice(0, 300), token: order?.status === 'inquiry' ? state.token : undefined })); last = { name: draft.name, phone: draft.phone, addr: draft.addr, addr2: draft.addr2, byHand: draft.byHand }; draft.cp = null; stash(null); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
     catch (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'center' }); btns.forEach(b => { b.disabled = false; }); }
   }
 
   // 주문한 뒤
   const STEPS = [['접수', ['review']], ['확정', ['pay']], ['결제', ['paid']], ['준비', ['making', 'ready']], ['배달', ['out']], ['전달', ['done']]];
   function showOrder(msg = '') {
-    root.innerHTML = `${bar}<div class="page after"><section class="hero"><h1 data-head tabindex="-1"></h1><p data-note hidden></p>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button><p class="sub" data-paysay></p></div><p class="bad" role="alert" data-err hidden></p></section><section data-rev hidden></section><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div>${FOOT}`; revKey = null;
+    root.innerHTML = `${bar}<div class="page after"><section class="hero"><h1 data-head tabindex="-1"></h1><p data-note hidden></p>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button><p class="sub" data-paysay></p></div><p class="bad" role="alert" data-err hidden></p><button type="button" class="alt anew" data-do="again">새로 주문하기</button></section><section data-rev hidden></section><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div>${FOOT}`; revKey = null;
     talk = chat($$(root, '[data-chat]'), { me: 'guest', send: async t => { hold(await api.ask(state.token, t)); talk.set(order.messages); } });
     paint();
   }
@@ -390,7 +419,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     q('[data-when]').textContent = full(o.date, o.time); q('[data-where]').textContent = o.way === 'delivery' ? o.addr : '매장에서 받기'; q('[data-total]').textContent = won(o.total);
     q('[data-lines]').innerHTML = facts([...o.lines.map(l => [l.label, `${l.qty}${UNIT[l.kind]}`]), o.coupon && ['쿠폰', `−${won(o.coupon.amount)}`]]);
     q('[data-due]').innerHTML = facts([o.receive && ['받으실 모습', o.receive], (o.requests?.length || o.memo) && ['요청', [...(o.requests || []), o.memo].filter(Boolean).join(', ')], o.status === 'pay' && (!o.direct || o.payInfo) && ['결제 마감', R.say(o.deadline)], o.payment?.refunded && ['환불', won(o.payment.refunded)], ['증빙', o.proof], ['주문 번호', o.id]]);
-    const rc = o.payment?.receipt; q('[data-extra]').innerHTML = (/^https:\/\//.test(rc || '') ? `<a class="alt" href="${esc(rc)}" target="_blank" rel="noopener">영수증 보기</a>` : '') + (['review', 'pay', 'paid', 'making'].includes(o.status) && !o.checking ? '<button class="link" data-do="quote">주문 취소하기</button>' : '') + (['cancelled', 'expired', 'done', 'noshow'].includes(o.status) ? '<button class="alt" data-do="again">새로 주문하기</button>' : '');
+    const rc = o.payment?.receipt; q('[data-extra]').innerHTML = (/^https:\/\//.test(rc || '') ? `<a class="alt" href="${esc(rc)}" target="_blank" rel="noopener">영수증 보기</a>` : '') + (['review', 'pay', 'paid', 'making'].includes(o.status) && !o.checking ? '<button class="link" data-do="quote">주문 취소하기</button>' : '');
     talk.set(o.messages); if (was && was !== o.status) q('[data-err]').hidden = true;
   }
   const fail = e => { const el = $$(root, '[data-err]'); if (el) { el.textContent = e.message; el.hidden = false; el.scrollIntoView({ block: 'center' }); } };
@@ -425,19 +454,22 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     update();
   });
   async function after(b, d) {
-    if (d.do === 'lookup') { $$(seek, '.bad').hidden = true; seek.showModal(); return; }
+    if (d.do === 'lookup') { $$(seek, '.bad').hidden = true; seek.showModal(); recall(); return; }
     if (d.do === 'ask') { if ($$(root, '.after')) { $$(root, '[data-chat]').scrollIntoView({ block: 'center' }); $$(root, '[data-chat] textarea').focus({ preventScroll: true }); } else openAsk(); }
     else if (d.payBy) { b.disabled = true; try { const o = await api.pay(order, d.payBy); if (o) { order = o; paint('pay'); } } catch (x) { fail(x); } b.disabled = false; }
     else if (d.do === 'quote') { try { const q = await api.quote(state.token); $$(root, '[data-extra]').innerHTML = `<p>${!order.payment ? '아직 결제 전이라 바로 취소됩니다.' : q.fee ? `지금 취소하시면 ${won(q.fee)}을 빼고 ${won(q.refund)}을 돌려드립니다.` : `지금 취소하시면 ${won(q.refund)} 전액을 돌려드립니다.`}</p><button class="alt" data-do="cancel">취소하기</button><button class="link" data-do="keep">그대로 두기</button>`; } catch (x) { fail(x); } }
     else if (d.do === 'cancel') { b.disabled = true; try { order = await api.cancel(state.token); paint(); $$(root, '[data-head]').focus(); } catch (x) { fail(x); paint(); } }
     else if (d.do === 'keep') paint();
     else if (d.do === 'copy') { try { await navigator.clipboard.writeText(order.review.coupon.code); b.textContent = '복사했습니다'; } catch { b.textContent = '번호를 길게 눌러 복사해 주세요'; } }
-    else if (d.do === 'again') { state.token = null; order = null; onState(state); listen(); draft = null; depth = 0; showForm(); scrollTo(0, 0); }
+    else if (d.open) return openPast(d.open, b);
+    else if (d.do === 'again') { fresh(); $$(root, 'h1').tabIndex = -1; $$(root, 'h1').focus({ preventScroll: true }); }
   }
   document.body.append(sheet, seek);
   (async () => {
-    if (state.token) try { order = await api.see(state.token); ask.set(order.messages); } catch (e) { if (e.status === 404) { state.token = null; onState(state); } }
-    listen(); if (order && order.status !== 'inquiry') showOrder(notice); else showForm(notice);
+    // 주소에 주문이 적혀 있으면(알림톡 링크, 결제 뒤) 그 주문을, 그냥 들어오셨으면 새 주문을 엽니다.
+    if (state.home) { const t = state.token; if (t) try { const o = await api.peek(t); if (o.status === 'inquiry') keep('inquiry', asked = t); else note(t); } catch (e) { if (e.status !== 404) note(t); } return fresh(notice); }
+    if (state.token) try { hold(await api.see(state.token)); ask.set(order.messages); } catch (e) { if (e.status === 404) { state.token = null; onState(state); } }
+    listen(); if (order && order.status !== 'inquiry') showOrder(notice); else showForm(notice); recall();
   })();
-  return { refresh() { if (!order || order.status === 'inquiry') showForm(); else { const l = $$(root, '[data-chat] .log'); if (l) l.scrollTop = l.scrollHeight; } } };
+  return { refresh() { if (!order || order.status === 'inquiry') { showForm(); recall(); } else { const l = $$(root, '[data-chat] .log'); if (l) l.scrollTop = l.scrollHeight; } } };
 }

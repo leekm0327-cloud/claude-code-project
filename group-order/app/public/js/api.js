@@ -30,7 +30,7 @@ async function findAddress(host, done) {
 }
 export const guestApi = cfg => ({
   findAddress, notify: cfg.notify, off: !cfg.demo && !cfg.pay, // off: 온라인 결제가 없어 매장이 직접 결제받습니다.
-  now, settings: () => cfg.settings, order: x => call('orders', { body: x }), find: (id, phone) => call('find', { body: { id, phone } }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), review: (token, x) => call('mine/review', { token, body: x }), coupon: code => call('coupon', { body: { code } }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
+  now, settings: () => cfg.settings, order: x => call('orders', { body: x }), find: (id, phone) => call('find', { body: { id, phone } }), ask: (token, text) => call('ask', { body: { token, text } }), see: token => call('mine', { token }), peek: token => call('mine/peek', { token }), quote: token => call('mine/quote', { token }), cancel: token => call('mine/cancel', { token, body: {} }), review: (token, x) => call('mine/review', { token, body: x }), coupon: code => call('coupon', { body: { code } }), watch: (token, cb) => listen(`mine/${token}/live`, cb),
   async pay(o, method) {
     if (cfg.demo) return call('mine/demo-pay', { token: o.token, body: {} });
     // KCP 결제창은 화면 전체를 옮겨서 엽니다. 아이패드는 맥으로 표시되어 손가락 입력으로 가립니다.
