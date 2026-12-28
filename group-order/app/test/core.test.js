@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { strict as a } from 'node:assert';
-import { createCore, FAQ } from '../public/shared/core.js';
+import { byHand, createCore, FAQ } from '../public/shared/core.js';
 import { tidySettings, settingsProblem, DEFAULTS, toLines, MENU } from '../public/shared/menu.js';
 import { at, money, phoneOk, RULES } from '../public/shared/rules.js';
 
@@ -27,6 +27,13 @@ test('배달, 바쁜 시간, 100잔 초과, 같은 시간 몰림은 사람이 �
   a.match(why({ way: 'delivery', addr: '서울스퀘어', qty: { 'ame-ice-cotton': 24 } }), /배달/); a.match(why({ time: '12:30', qty: { 'ame-ice-cotton': 5 } }), /바쁜/);
   a.match(why({ time: '17:00', qty: { 'ame-ice-cotton': 101 } }), /100잔/); core.guest.order(input({ time: '10:00', qty: { 'ame-ice-cotton': 40 } })); a.match(why({ time: '10:30', qty: { 'ame-ice-cotton': 21 } }), /같은 시간/); });
 test('잘못된 입력은 거절', () => { const { core, input } = setup(); for (const x of [{ name: '' }, { phone: '12' }, { date: 'x' }, { time: '15:05' }, { qty: {} }, { way: 'drone' }, { proof: '세금계산서', bizNo: '1' }, { memo: 'ㄱ'.repeat(301) }]) a.throws(() => core.guest.order(input(x))); });
+test('증빙마다 필요한 것만 받는다', () => {
+  const { core, input } = setup(), send = x => core.guest.order(input(x)), tax = { proof: '세금계산서', bizNo: '714-21-01743', bizName: '예시 회사', bizCeo: '예시 대표', bizEmail: 'sample@example.com' };
+  a.equal(send({ bizNo: '1', cashNo: '1' }).cash, null); a.deepEqual(send({ proof: '현금영수증', cashUse: 'personal', cashNo: '010-0000-0000', bizNo: '1' }).cash, { use: 'personal', no: '01000000000' });
+  a.deepEqual(send({ proof: '현금영수증', cashUse: 'business', bizNo: '714-21-01743' }).cash, { use: 'business', no: '7142101743' }); a.deepEqual(send(tax).biz, { no: '7142101743', company: '예시 회사', ceo: '예시 대표', email: 'sample@example.com' });
+  for (const x of [{ proof: '현금영수증' }, { proof: '현금영수증', cashUse: 'personal', cashNo: '010' }, { proof: '현금영수증', cashUse: 'business', bizNo: '7142101744' }, { ...tax, bizNo: '7142101744' }, { ...tax, bizName: '' }, { ...tax, bizCeo: ' ' }, { ...tax, bizEmail: 'x' }]) a.throws(() => send(x));
+});
+test('카드로 결제하면 따로 발행하지 않는다', () => { for (const [proof, method, want] of [['세금계산서', '계좌이체 (예시은행)', true], ['세금계산서', '카드 (예시카드)', false], ['현금영수증', undefined, true], ['카드 영수증', '계좌이체', false]]) a.equal(byHand({ proof, payment: method && { method } }), want); });
 test('금액이 다르면 승인 요청도 하지 않는다', async () => { const { core, ok } = setup(); const o = await ok(); let called = 0; await rej(() => core.confirmPayment(o.id, 100, 'k', async () => { called++; }), /금액/); a.equal(called, 0); });
 test('시한이 지나면 승인하지 않는다', async () => { const { core, ok, env } = setup(); const o = await ok(); env.t = at(WED, '12:01'); await rej(() => core.confirmPayment(o.id, o.total, 'k', async () => ({})), /시한/); });
 test('같은 결제가 두 번 와도 한 번만 승인', async () => { const { core, ok } = setup(); const o = await ok(); let c = 0; const f = () => core.confirmPayment(o.id, o.total, 'k', async () => { c++; await new Promise(r => setTimeout(r, 5)); return { method: '카드' }; }); await Promise.all([f(), f()]); a.equal(c, 1); });

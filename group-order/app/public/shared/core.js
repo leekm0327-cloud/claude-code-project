@@ -1,6 +1,6 @@
 // 주문 한 건의 처음부터 끝까지. 서버와 체험판이 같은 코드를 씁니다.
 // store: get(id) byToken(t) save(o) all()   pay: refund(order, amount, reason) about(ref, key, amount)   emit(order, text): 바뀐 내용 알림
-import { RULES, phoneOk, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf } from './rules.js';
+import { RULES, phoneOk, bizOk, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf } from './rules.js';
 import { MENU, toLines, tidySettings } from './menu.js';
 
 export const STATUS = {
@@ -8,6 +8,8 @@ export const STATUS = {
   out: '배달 출발', done: '전달 완료', cancelled: '취소됨', expired: '결제 시한 지남', noshow: '찾아가지 않음',
 };
 export const PROOFS = ['카드 영수증', '현금영수증', '세금계산서', '필요 없음'];
+// 현금영수증과 세금계산서는 계좌이체로 결제했을 때만 발행합니다. 카드로 결제하면 카드 영수증이 대신합니다.
+export const byHand = o => ['현금영수증', '세금계산서'].includes(o.proof) && !o.payment?.method?.startsWith('카드');
 export const LIVE = ['paid', 'making', 'ready', 'out'];
 export const FAQ = {
   '배달되나요?': `12만원부터 매장에서 걸어서 10분 안은 배달비 없이 가져다드립니다. 더 먼 곳은 건물 이름을 남겨 주시면 확인해 드립니다.`,
@@ -104,15 +106,19 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     const proof = PROOFS.includes(input.proof) ? input.proof : stop('필요한 증빙을 골라 주세요.');
     const requests = set.requests.filter(x => Array.isArray(input.requests) && input.requests.includes(x));
     const receive = set.receive.length ? (set.receive.includes(input.receive) ? input.receive : stop('받으실 모습을 골라 주세요.')) : '';
-    let biz = null;
+    let biz = null, cash = null; const bizNo = () => { const n = text(input.bizNo, 14, '사업자등록번호').replace(/\D/g, ''); return bizOk(n) ? n : stop('사업자등록번호를 다시 확인해 주세요.'); };
+    if (proof === '현금영수증') {
+      if (!['personal', 'business'].includes(input.cashUse)) stop('현금영수증을 개인용과 사업자용 중에서 골라 주세요.');
+      cash = { use: input.cashUse, no: input.cashUse === 'business' ? bizNo() : text(input.cashNo, 20, '현금영수증 번호').replace(/\D/g, '') };
+      if (cash.use === 'personal' && !phoneOk(cash.no)) stop('현금영수증 받으실 휴대전화 번호를 끝까지 적어 주세요.');
+    }
     if (proof === '세금계산서') {
-      biz = { no: text(input.bizNo, 12, '사업자등록번호').replace(/\D/g, ''), email: text(input.bizEmail, 100, '이메일') };
-      if (biz.no.length !== 10) stop('사업자등록번호 10자리를 적어 주세요.');
+      biz = { no: bizNo(), company: text(input.bizName, 60, '회사 이름') || stop('회사 이름을 적어 주세요.'), ceo: text(input.bizCeo, 40, '대표자 성함') || stop('대표자 성함을 적어 주세요.'), email: text(input.bizEmail, 100, '이메일') };
       if (!/^\S+@\S+\.\S+$/.test(biz.email)) stop('세금계산서를 받으실 이메일을 확인해 주세요.');
     }
     const cp = input.coupon ? coupon(input.coupon, r.total).c : null;
     return { way: input.way, date: input.date, time: input.time, lines, subtotal: r.total, coupon: cp && { code: cp.code, amount: cp.amount }, total: r.total - (cp?.amount || 0), cups: r.cups, desserts: r.dessert, deadline: r.deadline, freeCancel: r.freeCancel,
-      name, phone, addr, proof, biz, requests, receive, memo: text(input.memo, 300, '요청 사항') };
+      name, phone, addr, proof, biz, cash, requests, receive, memo: text(input.memo, 300, '요청 사항') };
   }
   const blank = () => ({ id: newId(), token: newToken(), createdAt: now(), status: 'inquiry', messages: [], payment: null, seenGuest: 0, seenShop: 0 });
 
@@ -270,7 +276,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
         await giveBack(o, amount, reason);
         if (o.payment.refunded === o.payment.amount && o.status !== 'done') o.status = 'cancelled';
         plan(o, 'refund', reason, amount); tell(o, `${won(amount)}을 환불합니다. ${reason}`);
-      } else if (action === 'proof') { need(o, ...LIVE, 'done'); o.proofDone = true; tell(o, `${o.proof}를 발행했습니다.`); }
+      } else if (action === 'proof') { need(o, ...LIVE, 'done'); o.proofDone = true; tell(o, `${o.proof}${o.proof === '현금영수증' ? '을' : '를'} 발행했습니다.`); }
       else stop('알 수 없는 요청입니다.');
       return o;
     });

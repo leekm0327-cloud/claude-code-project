@@ -127,3 +127,4 @@ footer{padding:28px 20px 104px}.dock.off{visibility:hidden}.two [data-paper]{ord
 .tiles [aria-pressed=true]{background:var(--ink);box-shadow:none;color:color-mix(in srgb,var(--paper) 86%,var(--ink))}.tiles [aria-pressed=true] b{color:var(--paper)}.tiles :disabled,.tiles :disabled b{color:var(--faint)}
 .main .brew .nm span{display:block}.brew>div{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:60px;border-top:1px solid var(--line)}.main .brew .nm{line-height:1.35}.cup [data-left]{font-size:17px}.st button[aria-disabled=true]{color:var(--faint)}.cup:has(.brew) .pick{padding-bottom:0}
 @media(max-width:380px){.tiles{gap:6px}.tiles button{font-size:14px}.tiles b{font-size:17px}}
+.quad{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.quad.half{grid-template-columns:1fr 1fr}.main .quad>button{min-height:50px;padding:0 6px;border-radius:12px}@media(max-width:560px){.quad{grid-template-columns:1fr 1fr}}

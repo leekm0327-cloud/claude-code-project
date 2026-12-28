@@ -1,8 +1,8 @@
 import * as R from '../shared/rules.js';
-import { STATUS, LIVE, NOTE_FOR, isTrial } from '../shared/core.js';
+import { STATUS, LIVE, NOTE_FOR, isTrial, byHand } from '../shared/core.js';
 import { BEANS, MENU } from '../shared/menu.js';
 import { logoSvg } from './logo.js';
-import { esc, $$, chat, tel, stars } from './ui.js';
+import { esc, $$, chat, tel, stars, bizNo } from './ui.js';
 
 const won = R.won, MAKE = 0.5, WRAP = 10, WALK = 10; // 한 잔 30초(30잔 15분), 포장과 이동은 10분씩으로 잡은 어림값
 const unread = o => o.messages.slice(o.seenShop).filter(m => m.from === 'guest').length;
@@ -13,7 +13,9 @@ const money = (o, t) => o.owed ? '환불 확인' : o.hold && t - o.hold.at > 600
 const loud = (o, t) => o.status === 'review' || !!o.gone || !!money(o, t); // 처리할 때까지 1분마다 소리로 알릴 주문
 const fresh1 = o => o.review?.seen === false;
 const when = o => R.at(o.date, o.time), startAt = o => when(o) - (o.cups * MAKE + WRAP + (o.way === 'delivery' ? WALK : 0)) * 60000;
-export const slip = o => `<div class="slip"><h3>${R.say(when(o)).replace(') ', ')<br>')}</h3><p>${o.way === 'delivery' ? `배달, ${esc(o.addr)}` : '매장 픽업'}</p><hr><ul>${o.lines.map(l => `<li><span>${esc(l.label)}</span><span>${l.qty}</span></li>`).join('')}</ul>${o.cups && o.lines.length > 1 ? `<p class="cups"><span>음료 합계</span><span>${o.cups}잔</span></p>` : ''}${o.receive || o.requests?.length || o.memo ? `<hr><p>${esc([o.receive && `받는 모습: ${o.receive}`, ...(o.requests || []), o.memo].filter(Boolean).join('\n'))}</p>` : ''}<hr><p>${esc(o.name)} ${tel(o.phone)}\n${won(o.total)} ${o.payment ? '결제 완료' : '결제 전'}${o.coupon ? ` (쿠폰 ${won(o.coupon.amount)} 뺌)` : ''}\n증빙: ${esc(o.proof)}\n${esc(o.id)}</p></div>`;
+// 발행할 때 옮겨 적을 내용
+const proofSay = o => !byHand(o) ? '' : o.cash ? `현금영수증 ${o.cash.use === 'business' ? `사업자 지출증빙용 ${bizNo(o.cash.no)}` : `개인 소득공제용 ${tel(o.cash.no)}`}` : o.biz ? `세금계산서 ${[o.biz.company, o.biz.ceo && `대표 ${o.biz.ceo}`, bizNo(o.biz.no), o.biz.email].filter(Boolean).join(', ')}` : o.proof;
+export const slip = o => `<div class="slip"><h3>${R.say(when(o)).replace(') ', ')<br>')}</h3><p>${o.way === 'delivery' ? `배달, ${esc(o.addr)}` : '매장 픽업'}</p><hr><ul>${o.lines.map(l => `<li><span>${esc(l.label)}</span><span>${l.qty}</span></li>`).join('')}</ul>${o.cups && o.lines.length > 1 ? `<p class="cups"><span>음료 합계</span><span>${o.cups}잔</span></p>` : ''}${o.receive || o.requests?.length || o.memo ? `<hr><p>${esc([o.receive && `받는 모습: ${o.receive}`, ...(o.requests || []), o.memo].filter(Boolean).join('\n'))}</p>` : ''}<hr><p>${esc(o.name)} ${tel(o.phone)}\n${won(o.total)} ${o.payment ? '결제 완료' : '결제 전'}${o.coupon ? ` (쿠폰 ${won(o.coupon.amount)} 뺌)` : ''}\n증빙: ${esc(o.payment && !byHand(o) && o.proof !== '필요 없음' ? '카드 영수증' : o.proof)}\n${esc(o.id)}</p></div>`;
 
 export function mountShop(root, api, { state = {}, print = null } = {}) {
   let closed = []; api.settings().then(s => { closed = s.closed; }, () => {});
@@ -35,7 +37,7 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
   function acts(o) {
     const due = o.owed ? [['regive', '다시 환불하기'], ['gaveback', '직접 환불함']] : o.hold ? [['paidyes', '결제되었습니다'], ['paidno', '결제되지 않았습니다']] : o.gone ? [['ack', '확인했습니다']] : null; if (due) return due.map(([k, t]) => `<button class="alt" data-act="${k}">${t}</button>`).join('');
     let a = [...(NEXT[o.status] || [])]; if (o.status === 'ready' && o.way === 'delivery') a = [['out', '배달 출발'], ['refund', '환불하기']];
-    if (o.payment && !o.proofDone && ['현금영수증', '세금계산서'].includes(o.proof) && [...LIVE, 'done'].includes(o.status)) a.push(['proof', `${o.proof} 발행함`]);
+    if (o.payment && !o.proofDone && byHand(o) && [...LIVE, 'done'].includes(o.status)) a.push(['proof', `${o.proof} 발행함`]);
     const main = !['done', 'pay'].includes(o.status);
     return a.map(([k, t], i) => `<button class="${i || !main ? 'alt' : 'go'}" data-act="${k}">${t}</button>`).join('');
   }
@@ -68,7 +70,7 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
       }
     if ((unread(o) || fresh1(o)) && root.offsetParent !== null && !document.hidden) api.see(o.id).then(take, () => {});
     const q = s => $$(det, s), has = !!o.lines;
-    q('[data-h]').textContent = has ? `${R.say(when(o))} ${o.way === 'delivery' ? '배달' : '픽업'}` : '주문 전 문의'; q('[data-s]').textContent = [has && `${o.name} ${tel(o.phone)}`, STATUS[o.status], o.status === 'review' && o.why.length && `확인할 것: ${o.why.join(', ')}`, o.status === 'paid' && `${R.timeOf(startAt(o))}에 만들기 시작하면 맞습니다`, o.biz && `사업자번호 ${o.biz.no}, ${o.biz.email}`, o.payment?.refunded && `환불 ${won(o.payment.refunded)}`].filter(Boolean).join('. ');
+    q('[data-h]').textContent = has ? `${R.say(when(o))} ${o.way === 'delivery' ? '배달' : '픽업'}` : '주문 전 문의'; q('[data-s]').textContent = [has && `${o.name} ${tel(o.phone)}`, STATUS[o.status], o.status === 'review' && o.why.length && `확인할 것: ${o.why.join(', ')}`, o.status === 'paid' && `${R.timeOf(startAt(o))}에 만들기 시작하면 맞습니다`, has && proofSay(o), o.payment?.refunded && `환불 ${won(o.payment.refunded)}`].filter(Boolean).join('. ');
     q('[data-due]').hidden = !(o.owed || o.hold || o.gone); q('[data-due]').textContent = o.owed ? `${won(o.owed.amount)}을 아직 돌려드리지 못했습니다. ${o.owed.error} 계좌이체는 결제한 날이 지나면 바로 취소되지 않을 수 있습니다.` : o.hold ? `결제 승인 결과를 받지 못했습니다. KCP 파트너관리자에서 주문번호 ${o.hold.ref}를 찾아 결제가 되었는지 골라 주세요.` : o.gone ? (o.gone.was === 'making' ? '만드는 중에 손님이 취소했습니다. 만들기를 멈춰 주세요.' : '결제까지 마친 손님이 취소했습니다. 준비하지 않으셔도 됩니다.') : '';
     const want = acts(o); if (q('[data-acts]').dataset.was !== want) { q('[data-acts]').innerHTML = want; q('[data-acts]').dataset.was = want; } // 누르는 중에 다시 그리지 않도록
      q('[data-note]').textContent = noteText(o); q('[data-note]').className = lost(o) ? 'bad' : ''; q('[data-pos]').textContent = posText(o); q('[data-posgo]').hidden = !(api.pos && o.payment && LIVE.includes(o.status) && !o.pos?.id); q('[data-paper]').hidden = !has; talk.set(o.messages);
