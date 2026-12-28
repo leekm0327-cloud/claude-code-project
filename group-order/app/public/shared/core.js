@@ -163,6 +163,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     },
     toPay(token, method) { const o = mine(token); need(o, 'pay'); settled(o); if (direct(o)) stop('이 주문의 결제 방법은 매장에서 따로 알려 드립니다. 채팅이나 전화로 문의해 주세요.'); if (method === 'CARD' && !waysFor(o.total).includes('CARD')) stop(`카드로는 한 번에 ${won(RULES.cardMax)}까지 결제하실 수 있습니다. 계좌이체로 결제해 주세요.`); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
     see(token) { const o = mine(token); if (o.seenGuest !== o.messages.length) { o.seenGuest = o.messages.length; store.save(o); emit(o); } return o; },
+    peek: token => mine(token), // 읽은 것으로 적지 않고 상태만
     quote: token => quote(mine(token)),
     coupon: code => { const { c } = coupon(code); return { code: c.code, amount: c.amount, min: c.min, until: c.until }; },
     review(token, input) {

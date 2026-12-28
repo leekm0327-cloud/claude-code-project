@@ -106,6 +106,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       const t = String(req.headers['x-order'] || (b === 'live' ? a : ''));
       if (req.method === 'GET' && b === 'live') { const o = core.guest.see(t); if (!guests.has(o.token)) guests.set(o.token, new Set()); const set = guests.get(o.token); stream(req, res, set, core.forGuest(o)); req.on('close', () => set.size || guests.delete(o.token)); return; }
       if (req.method === 'GET' && !a) return json(res, core.forGuest(core.guest.see(t)));
+      if (req.method === 'GET' && a === 'peek') return json(res, core.forGuest(core.guest.peek(t)));
       if (req.method === 'GET' && a === 'quote') return json(res, core.guest.quote(t));
       if (req.method === 'POST' && a === 'cancel') { limit('c' + ip, 10, 600000); return json(res, core.forGuest(await core.guest.cancel(t))); }
       if (req.method === 'POST' && a === 'review') { limit('r' + ip, 10, 600000); return json(res, core.forGuest(core.guest.review(t, await body(req)))); }
