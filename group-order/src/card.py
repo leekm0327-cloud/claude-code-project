@@ -1,5 +1,5 @@
 # 가져가는 카드 시리즈(세로 50x90mm, 사방 재단 여백 1mm). python3 src/card.py && node src/card.js   필요: pip install segno numpy pillow shapely
-# 앞면 네 가지(뒷모습, 옆모습, 들고 있는 눈, 자전거)에 같은 뒷면을 씁니다. 바닥 선은 앞뒤 같은 높이입니다. 그림 단위는 0.25mm입니다.
+# 앞면 네 가지(뒷모습, 옆모습, 들고 있는 눈, 자동차)에 같은 뒷면을 씁니다. 바닥 선은 앞뒤 같은 높이입니다. 그림 단위는 0.25mm입니다.
 import math,os,random,re,segno
 import numpy as np
 from PIL import Image
@@ -17,26 +17,6 @@ def paper():  # 흰 코팅지에 인쇄할 크라프트지 결, 600dpi
     base=np.array([int(KRAFT[i:i+2],16) for i in (1,3,5)]); im=base+(n*2+f*1.5)[...,None]*[1,1,.9]
     Image.fromarray(np.clip(im,0,255).astype('u1')).save(R+'/photos/card/kraft.jpg',quality=88,dpi=(600,600))
 if not os.path.exists(R+'/photos/card/kraft.jpg'): paper()
-
-def bike(paper):
-    b=''
-    for cx in(48,158):
-        b+=f'<circle cx="{cx}" cy="95" r="31" stroke-width="2.6"/><circle cx="{cx}" cy="95" r="28" stroke-width=".5"/><circle cx="{cx}" cy="95" r="3" stroke-width=".9"/>'
-        for i in range(18):
-            a=i*math.pi/9; q=a+(.42 if i%2 else -.42); b+=f'<path d="M{cx+3*math.cos(q):.1f} {95+3*math.sin(q):.1f}L{cx+28*math.cos(a):.1f} {95+28*math.sin(a):.1f}" stroke-width=".32"/>'
-    tube=lambda d,w=3.4:f'<path d="{d}" stroke-width="{w}"/><path d="{d}" stroke="{paper}" stroke-width="{w-1.5}"/>'
-    b+=tube('M15 84A35 35 0 0 1 78 77',2.6)+tube('M127 78A35 35 0 0 1 187 75',2.6)
-    b+=tube('M48 95L94 98')+tube('M48 95L83 54',2.8)+tube('M94 98L80 45')+tube('M84 58L140 50')+tube('M94 98L143 60')+tube('M138.5 40L144.5 64Q148 82 158 95')
-    b+='<path d="M66 41.5Q68 37 78 39L95 41Q97 43.6 92 44.4L80 45.6Q68 46.6 66 41.5Z" fill="currentColor" stroke-width=".6"/>'
-    b+='<path d="M138.5 40L137 33Q136 29 131 29L117 31" stroke-width="2.2"/><path d="M123 30.2L115.5 31.3" stroke-width="3.8"/>'
-    b+='<circle cx="94" cy="98" r="8.6" stroke-width="1"/><circle cx="94" cy="98" r="6.6" stroke-width=".4"/><path d="M48 91.6L94 89.4M48 98.4L94 106.6" stroke-width=".7"/><path d="M94 98L104 113M94 98L84 83" stroke-width="1.8"/><path d="M99 113.6H110M79 82.4H89" stroke-width="2.2"/>'
-    # 뒤 짐받이와 상자
-    b+='<path d="M22 63H76M48 95L30 63M48 95L62 63" stroke-width="1.3"/>'
-    b+=f'<rect x="19" y="21" width="50" height="41" rx="1.6" fill="currentColor" stroke-width=".8"/>'+LG(30.5,28.2,27,paper)
-    # 앞 바구니와 커피
-    for x in(152.4,167.4): b+=f'<path d="M{x} 27H{x+12}L{x+10.4} 50H{x+1.6}Z" fill="{paper}" stroke-width=".9"/><path d="M{x+.6} 34H{x+11.4}L{x+10.7} 43H{x+1.3}Z" fill="currentColor" stroke-width=".4"/><path d="M{x-1} 27V24.6H{x+.4}L{x+1} 22.4H{x+11}L{x+11.6} 24.6H{x+13}V27Z" fill="{paper}" stroke-width=".9"/>'
-    b+=f'<path d="M148.6 41H183.4L180 60H152Z" fill="{paper}" stroke-width="1.3"/>'+''.join(f'<path d="M{149.6+i*3.5:.1f} 41L{152.6+i*2.95:.1f} 60" stroke-width=".4"/>' for i in range(1,10))+'<path d="M149.4 47H182.4M150.4 53.4H181.4" stroke-width=".4"/><path d="M141 47L149 47M143 58L152 58" stroke-width="1.3"/>'
-    return b
 
 def qr(mm):
     m=[list(r) for r in segno.make('https://order.knitcoffee.co.kr/?from=card',error='m',boost_error=False).matrix]; k=len(m)
@@ -292,12 +272,32 @@ def pov2():
     st+=fin(116,196,14,38,-6)+tart(136.6,190,19.4,'pecan',6)+tart(111,214,15.6,'egg')+tart(146,215,14,'corn')
     st+=P('M52 220H156V276H52Z',1.3,K)+P('M50 220H158V225H50Z',1.3,K)+LG(86,234,36,RED)
     return st+halo(arm(0)+arm(1),4)
-def bike2():
-    b=bike(K); i=b.index('<rect x="19" y="21"'); j=b.index('</g>',i) if '</g>' in b[i:i+20] else i
-    pre,rest=b[:i],b[i:]
-    k=rest.index('<path d="M152.4 27'); box_,rest=rest[:k],rest[k:]; k=rest.index('<path d="M148.6 41'); bas=rest[k:]
-    food=fin(28,16,11,26,-8)+fin(60.6,17,10.4,24,9,'nut')+tart(44.4,14,14.6,'pecan',6)
-    return pre+food+box_+iced(151.6,17,14,34,'latte')+iced(168,17,14,34,'black')+bas
+# ---------- 자동차: 각진 배달 밴. 긴 옆 창이 음료와 디저트 진열창
+def driver(x,y,k):
+    T=lambda p:[(a,b) for a,b in p]
+    face=Polygon(np.r_[cr([(4.5,-9.6),(7.6,-6.6),(8.3,-2.6)]),[(8.2,-1.6)],cr([(8.4,-.9),(10.7,2.5),(10.2,3.6),(8.7,3.8)]),[(9.5,5.3),(8.7,6),(9.2,7.3)],cr([(8.6,8),(8.5,10),(6.6,11.2),(3,10.4),(-1,7.6),(-4,4),(-6,-2),(-3,-9)])]).buffer(0)
+    hair=blob([(8,-7),(6.6,-11.2),(0,-13.4),(-7,-11.4),(-10.6,-5.6),(-10,1.4),(-7.6,6),(-5.4,6.6),(-3.6,3),(-2.6,-2.6),(1.6,-5.2),(6,-6)])
+    b=shp(tube([(-2.6,5,8.8),(-3.4,13,9),(-4,20,11)]),.9)+shp(blob([(-14,40),(-14,24),(-9,17.6),(-3,15.8),(3,17.4),(8,23),(9,40)]),.9)
+    b+=curve([(-7.4,16.4),(-3,18.6),(2,16.6)],.8)+shp(face,.9)+shp(hair,.6,S)+curve([(4.4,-.6),(5.8,.1),(7,-.4)],.6)+curve([(-8.6,-4),(-4,-7.6),(3,-9)],.45,K)
+    b+=P('M0 25L14 27.6L23 23',7.4)+P('M0 25L14 27.6L23 23',5.6,s=K)
+    return G(x,y,k,b)
+def van():
+    body='M13 236V178Q13 163 27 162L128 160.4Q137 160.4 142 166L163 196.4L184 200.6Q194 203 195 214V236Q195 238.6 192 238.6H16Q13 238.6 13 236Z'
+    o=P(body,1.2,S)
+    glass='M22 172Q22 169.4 24.6 169.4H102V200H22Z'; front='M108 169.4H128Q133 169.4 136 173.4L153.6 200H108Z'
+    o+=f'<defs><clipPath id="g1"><path d="{glass}"/></clipPath><clipPath id="g2"><path d="{front}"/></clipPath></defs>'
+    o+=P(glass,.1,K,K)+P(front,.1,K,K)
+    fill=iced(27,177.4,11.6,23.6,'latte')+iced(40.4,177.4,11.6,23.6,'black')
+    fill+=fin(59.4,190,8.4,22,-6)+tart(72.6,187.8,11.4,'pecan',6)+fin(97,191,8,20,6,'nut')+tart(88,192,9.4,'egg')
+    o+=f'<g clip-path="url(#g1)">{fill}</g><g clip-path="url(#g2)">{driver(121.6,184.6,.72)}{P("M137.4 201L143.4 189",1.6)}</g>'
+    kn=lambda d,w=.6:P(d,w,s=K)
+    o+=kn('M105 163V236M158.6 200Q150 212 150.4 226',.6)+kn('M13.6 204.6H156M20 165.6H128',.45)+kn('M109.6 209.6H117',1.3)+LG(72.6,208,25,K)
+    o+=f'<ellipse cx="187.4" cy="211.4" rx="4" ry="5" fill="{K}" stroke="none"/>'+kn('M14 212V221',2.2)+kn('M180 224.6H195',.6)
+    o+=P('M9 231H18V236.6H9ZM188 231H199V236.6H188Z',.9,K)+P('M146 197.6L150.4 197.4Q152.6 197.4 152.6 195V191.4Q152.6 189.6 150.6 189.6H147.6Q146 189.6 146 191.4Z',.8,S,K)
+    for x in(47,161):
+        o+=f'<path d="M{x-22} 239.4A22 22 0 0 1 {x+22} 239.4Z" fill="{K}" stroke="none"/>'
+        o+=ell(x,238.6,17.2,17.2,.4,S)+ell(x,238.6,11.2,11.2,.1,K,K)+ell(x,238.6,9.6,9.6,.5)+ell(x,238.6,3.2,3.2,.6,S)+''.join(f'<circle cx="{x+6.4*math.cos(a):.2f}" cy="{238.6+6.4*math.sin(a):.2f}" r=".9" fill="{S}" stroke="none"/>' for a in [i*math.pi/4 for i in range(8)])
+    return o
 
 # ---------- 빌딩: (x, 폭, 높이, 무늬)
 C0=[(4,20,64,'win'),(25,17,104,'line'),(43,21,82,'grid'),(65,18,120,'slant'),(84,15,70,'win'),(110,18,96,'fin'),(129,28,134,'step'),(158,20,112,'grid'),(179,22,78,'line')]
@@ -318,9 +318,11 @@ def table():
 H1='<h1>DELIVERY<br>&amp; PICK UP</h1><p class="line">SPECIALTY COFFEE<br>HANDCRAFTED DESSERTS</p>'
 def f1(st,hr=None): return scene(cloud(14,104,30)+cloud(168,92,26)+city(226,C0)+P('M-4 226H212',.6)+G(104-104*.88,256-257*.88,.88,back(st,hr))+P('M-4 256H212',1.1))+logo+H1
 def f2(st): return scene(cloud(16,96,34)+city(224,C2)+P('M-4 224H212',.7)+side(st)+P('M-4 256H212',1.1))+logo+H1
-F3=scene(cloud(18,100,28)+cloud(152,88,30)+city(236,C3)+pov2())+'<h1 class="top">DELIVERY<br>&amp; PICK UP</h1>'
-BK=scene(table())+f'<h2>한 잔부터 픽업<br>12만원부터 배달</h2><p class="to"><b>order.knitcoffee.co.kr</b><br>070-7717-0613<br>서울역<br>소월로2길 30</p>{qr(15)}'
-F0=scene(cloud(84,112,30)+cloud(20,92,24)+G(4,256-126*.97,.97,bike2())+P('M-4 256H212',1.1))+logo+H1
+f3=lambda:scene(cloud(18,100,28)+cloud(152,88,30)+city(236,C3)+pov2())+'<h1 class="top">DELIVERY<br>&amp; PICK UP</h1>'
+COPY='<h2>한 잔부터 픽업<br>12만원부터 배달</h2>'
+bk=lambda copy=COPY:scene(table())+copy+f'<p class="to"><b>order.knitcoffee.co.kr</b><br>070-7717-0613<br>서울역<br>소월로2길 30</p>{qr(15)}'
+C4=[(2,18,44,'grid'),(22,16,78,'line'),(40,22,58,'win'),(64,18,98,'slant'),(84,21,72,'grid'),(107,27,124,'step'),(136,18,88,'grid'),(156,20,62,'fin'),(178,24,80,'line')]
+f4=lambda:scene(cloud(18,104,28)+cloud(150,96,30)+city(224,C4)+P('M-4 224H212',.6)+P('M13 238V178Q13 163 27 162L128 160.4Q137 160.4 142 166L163 196.4L184 200.6Q194 203 195 214V238Z',7,K,K)+van()+P('M-4 256H212',1.1))+logo+H1
 
 CSS=f'''@font-face{{font-family:P;src:url(file://{R}/app/public/font/pretendard.woff2);font-weight:45 920}}
 *{{box-sizing:border-box;margin:0}}@page{{size:52mm 92mm;margin:0}}html{{overflow:hidden;background:{KRAFT}}}body{{width:52mm;height:92mm;position:relative;overflow:hidden;color:{RED};background:url(file://{R}/photos/card/kraft.jpg) 0 0/52mm 92mm;font:450 2.1mm/1.6 P;word-break:keep-all;-webkit-print-color-adjust:exact}}body>*{{position:absolute;display:block}}
@@ -329,5 +331,5 @@ h1{{left:5mm;right:5mm;top:67.4mm;text-align:center;font:800 2.9mm/1.35 'Archivo
 h2{{left:5mm;right:5mm;top:6.4mm;text-align:center;font-size:3.5mm;font-weight:600;line-height:1.55;letter-spacing:-.02em}}.to{{left:5.8mm;bottom:7.6mm}}.to b{{font-weight:700}}.qr{{right:6mm;bottom:8.4mm}}'''
 FONT='https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@125,700;125,800&display=block'
 F1,F2=f1('A','C'),f2('A')
-for name,body in (('front1',F1),('front2',F2),('front3',F3),('front4',F0),('back',BK)):
+for name,body in (('front1',F1),('front2',F2),('front3',f3()),('front4',f4()),('back',bk())):
     open(f'{O}{name}.html','w').write(f'<!doctype html><html lang="ko"><meta charset="utf-8"><link rel="stylesheet" href="{FONT}"><style>{CSS}</style><body>{body}</body></html>')
