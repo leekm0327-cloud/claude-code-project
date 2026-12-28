@@ -36,7 +36,7 @@ export function share(parts, n) {
   for (const x of [...out].sort((a, b) => b.rest - a.rest)) if (left-- > 0) x.n++;
   return Object.fromEntries(out.map(x => [x.id, x.n]));
 }
-// 디저트를 한 분씩 담는 포장. 용기 하나에 두 개까지 담고, 하나를 담아도 둘을 담아도 값이 같습니다. 일반 포장은 돈을 받지 않습니다.
+// 디저트를 한 분씩 담는 포장. 용기 하나에 두 개까지 담고, 하나를 담아도 둘을 담아도 값이 같습니다. 낱개 포장은 돈을 받지 않습니다.
 export const PLATE = { price: 500, max: 2, label: '디저트 1인 포장' };
 export const UNIT = { drink: '잔', dessert: '개', plate: '개' };
 export const TEMPS = { hot: 'HOT', ice: 'ICE' };

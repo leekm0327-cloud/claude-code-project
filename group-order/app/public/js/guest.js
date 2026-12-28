@@ -9,14 +9,8 @@ const won = R.won, full = (d, t) => R.say(R.at(d, t));
 const clamp = v => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
 const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '주문을 확인하고 있습니다.', pay: () => '주문이 확정되었습니다. 결제해 주세요.', paid: o => `${R.say(R.at(o.date, o.time)).replace(/(오전|오후|낮) /, '$1\u00a0')}에 뵙겠습니다.`, making: () => '지금 만들고 있습니다.', ready: o => o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : '준비되었습니다. 매장에서 받아 가세요.', out: () => '배달하러 가고 있습니다.', done: () => '맛있게 드세요.', cancelled: () => '취소된 주문입니다.', expired: () => '결제 시한이 지났습니다.', noshow: () => '찾아가지 않으신 주문입니다.' };
 
-
 // 받는 방법에 맞춰 날짜와 시간을 여쭙는 말
 const ASK = { none: { day: '며칠에 필요하신가요', hour: '몇 시에 필요하신가요' }, pickup: { day: '며칠에 가지러 오시나요', hour: '몇 시에 가지러 오시나요' }, delivery: { day: '며칠에 가져다드릴까요', hour: '몇 시에 가져다드릴까요' } };
-
-// 일반 포장은 아직 사진이 없어 그림으로 보여 드립니다.
-const sack = x => `<path d="M${x} 20l4 3 4-3 4 3 4-3 4 3 4-3v38h-24z"/><path d="M${x + 7} 42h10"/>`;
-const pic = x => `<svg viewBox="0 0 120 72" width="120" height="72" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${x}</svg>`;
-const BAGS = pic([14, 48, 82].map(sack).join(''));
 
 // 주문은 네 화면으로 나눠 여쭙니다.
 const PAGES = ['받는 방법', '메뉴', '날짜', '정보'];
@@ -82,7 +76,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
         <div class="kit" data-kitend><p data-kitsum aria-live="polite"></p><p class="bad" data-short hidden></p><details class="fold"><summary>여러 음료나 디저트를 섞어 담기</summary><div data-mixes></div></details></div><p class="sub">세트는 전날 낮 12시까지 주문하실 수 있습니다. 음료와 디저트는 따로 담아 드립니다.</p></div></section>
       <section id="menu" data-step="2"><h2>어떤 음료를 드릴까요</h2><div data-drinks></div><p class="sub" data-gap hidden></p></section>
       <section id="sweets" data-step="2"><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><details class="fold" ${sweets() ? 'open' : ''}><summary data-sweetsum></summary><div data-sweets></div></details><p class="bad" data-short hidden></p></section>
-      <section id="wrap" data-step="2" hidden><h2>디저트 포장을 골라 주세요</h2><div class="ways wraps" role="group" aria-label="디저트 포장"><button type="button" data-wrap="bag"><span class="shot">${BAGS}</span><b>일반 포장</b><em>무료</em><span>하나씩 종이봉투에 넣어 한데 모아 드립니다.</span></button><button type="button" data-wrap="plate"><span class="shot"><img data-box width="720" height="720" alt=""></span><b>1인 포장</b><em>한 분에 +${won(PLATE.price)}</em><span>한 분 몫씩 용기에 담아 드립니다. 나무 포크와 나이프가 들어 있습니다.</span></button></div>
+      <section id="wrap" data-step="2" hidden><h2>디저트 포장을 골라 주세요</h2><div class="ways wraps" role="group" aria-label="디저트 포장"><button type="button" data-wrap="bag"><span class="shot"><img src="img/box-bag.webp?1" width="720" height="720" alt=""></span><b>낱개 포장</b><em>무료</em><span>디저트를 하나씩 봉투에 넣어 큰 봉투 하나에 모아 담습니다.</span></button><button type="button" data-wrap="plate"><span class="shot"><img data-box width="720" height="720" alt=""></span><b>1인 포장</b><em>한 분에 +${won(PLATE.price)}</em><span>한 분 몫씩 용기에 담아 드립니다. 나무 포크와 나이프가 들어 있습니다.</span></button></div>
         <div class="mi" data-plates hidden><div class="nm">1인 포장<span data-platesum aria-live="polite"></span></div><div class="ct"><div class="st on"><button type="button" data-plate="-1" aria-label="1인 포장 하나 빼기">−</button><output data-platen></output><button type="button" data-plate="1" aria-label="1인 포장 하나 더하기">+</button></div></div></div><p data-platesay hidden></p></section>
       <section class="soon" data-step="2" data-soonbox hidden><p class="note" data-soon></p></section>
       <section id="when" class="first" data-step="3"><h2 data-ask="day"></h2><div class="cal" data-cal></div></section>
@@ -239,7 +233,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   function wraps(l) {
     const q = s => $$(root, s), n = l.reduce((a, x) => a + (x.kind === 'dessert' ? x.qty : 0), 0), p = l.find(x => x.kind === 'plate'), own = draft.mode === 'menu';
     q('#wrap').hidden = !n || (!own && !l.some(x => x.kind === 'drink')); for (const b of root.querySelectorAll('[data-wrap]')) b.setAttribute('aria-pressed', String((b.dataset.wrap === 'plate') === !!draft.plated));
-    if (n) { const src = `img/box-${boxOf(l)}.webp`, i = q('[data-box]'); if (i.getAttribute('src') !== src) i.src = src; }
+    if (n) { const src = `img/box-${boxOf(l)}.webp?1`, i = q('[data-box]'); if (i.getAttribute('src') !== src) i.src = src; }
     q('[data-plates]').hidden = !p || !own; q('[data-platesay]').hidden = !p || own; if (!p) return;
     q('[data-platesay]').innerHTML = `<b>1인 포장 ${p.qty}개, ${won(p.price * p.qty)}</b>이 더해집니다.`; q('[data-platen]').textContent = p.qty; q('[data-platesum]').textContent = `${won(p.price * p.qty)}, 하나에 디저트 ${PLATE.max}개까지`;
     q('[data-plate="-1"]').setAttribute('aria-disabled', String(p.qty <= Math.ceil(n / PLATE.max))); q('[data-plate="1"]').setAttribute('aria-disabled', String(p.qty >= n));
