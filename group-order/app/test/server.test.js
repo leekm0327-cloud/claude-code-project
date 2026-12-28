@@ -1,5 +1,8 @@
 import test from 'node:test';
 import http from 'node:http';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { strict as a } from 'node:assert';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { createApp } from '../server.js';
@@ -109,4 +112,15 @@ test('결제하지 않은 주문은 90일, 결제한 주문은 5년 뒤에 지�
   put('A', null); put('B', { amount: 1, refunded: 0, refunds: [] });
   to(89); a.ok(x.app.store.get('A')); to(91); a.equal(x.app.store.get('A'), undefined); a.ok(x.app.store.get('B'));
   to(4.9 * 365); a.ok(x.app.store.get('B')); to(5.1 * 366); a.equal(x.app.store.get('B'), undefined);
+} finally { await x.end(); } });
+test('서버를 다시 켜도 매장 로그인이 남고, 비밀번호를 바꾸면 풀린다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'knit-')), DB_FILE = path.join(dir, 'o.db'), on = async (h, e = {}) => { const x = await boot({ DB_FILE, ...e }); try { return await h(x); } finally { await x.end(); } };
+  try {
+    const cookie = await on(async x => (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0]), list = x => x.f('/api/shop/orders', { headers: { cookie } });
+    a.equal((await on(list)).s, 200); a.equal((await on(list, { SHOP_PASSWORD: 'another-password' })).s, 401);
+    await on(async x => { x.clock.t += 6 * 86400000; a.match((await list(x)).h.get('set-cookie') || '', /Max-Age=604800/); x.clock.t += 6 * 86400000; a.equal((await list(x)).s, 200); await x.f('/api/shop/logout', { headers: { cookie }, body: {} }); a.equal((await list(x)).s, 401); });
+  } finally { rmSync(dir, { recursive: true }); }
+});
+test('매장 화면은 새 주문이 없어도 바로 연결된다', async () => { const x = await boot(); try {
+  const cookie = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0], stop = new AbortController(), r = await fetch(`${x.base}/api/shop/live`, { headers: { cookie }, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(3000)]) }); a.equal(r.status, 200); stop.abort();
 } finally { await x.end(); } });

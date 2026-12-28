@@ -20,7 +20,9 @@ const HOUR = 3600000, MINUTE = 60000;
 export const couponCode = bytes => Array.from(bytes, b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
 const tidyCode = v => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 // 손님 휴대전화로 보내는 안내와, 그 안내가 아직 맞는 주문 상태
-export const NOTE_FOR = { ok: ['pay'], no: ['cancelled', 'expired'], ready: ['ready'], out: ['out'] };
+export const NOTE_FOR = { ok: ['pay'], no: ['cancelled', 'expired'], ready: ['ready'], out: ['out'], time: ['paid', 'making', 'ready'], refund: [...LIVE, 'done', 'cancelled', 'noshow'] };
+// 매장 휴대전화로 보내는 알림과, 그 알림이 아직 맞는 주문 상태
+const ALERT_FOR = { new: ['review'], late: ['review'], cancel: ['cancelled'] };
 export class Stop extends Error { constructor(m, status = 400) { super(m); this.status = status; } }
 const stop = (m, s) => { throw new Stop(m, s); };
 const text = (v, max, name) => { const s = String(v ?? '').trim(); if (s.length > max) stop(`${name}은 ${max}자까지 적으실 수 있습니다.`); return s; };
@@ -54,7 +56,10 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     return r;
   }
   // 손님 휴대전화로 보낼 안내를 적어 둡니다. 가장 최근 안내 하나만 남기고, 그사이 주문 상태가 바뀌면 보내지 않습니다.
-  const plan = (o, kind, why) => { if (notify) o.note = { kind, why: why || null, at: now(), tries: 0, next: 0 }; };
+  const plan = (o, kind, why, amount) => { if (notify) o.note = { kind, why: why || null, ...(amount && { amount }), at: now(), tries: 0, next: 0 }; };
+  const ring = (o, kind) => { if (notify?.shops) o.alert = { kind, at: now(), tries: 0, next: 0 }; };
+  // 결제사나 문자 서비스의 답을 기다리는 사이에 오간 대화를 덮어쓰지 않도록 다시 읽습니다.
+  const catchUp = o => { const n = store.get(o.id); for (const k of ['messages', 'seenGuest', 'seenShop', 'reply']) if (n?.[k] !== undefined) o[k] = n[k]; return o; };
   const askPay = o => { o.status = 'pay'; plan(o, 'ok'); tell(o, `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}을 ${say(o.deadline)}까지 결제해 주세요.`); };
 
   // 지금 취소하면 돌려받는 금액
@@ -68,8 +73,8 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   // to: 돌려준 뒤 바뀔 상태. 결제사가 돌려주지 못하면 owed에 남겨 매장이 이어서 처리합니다.
   async function giveBack(o, amount, reason, to = null) {
     if (!o.payment || amount <= 0) return;
-    try { await pay.refund(o, amount, reason); }
-    catch (e) { o.owed = { amount, reason, to, at: now(), error: e.message }; store.save(o); emit(o); throw e; }
+    try { await pay.refund(o, amount, reason); catchUp(o); }
+    catch (e) { catchUp(o); o.owed = { amount, reason, to, at: now(), error: e.message }; store.save(o); emit(o); throw e; }
     gaveBack(o, amount, reason);
   }
   const gaveBack = (o, amount, reason) => { o.payment.refunded += amount; o.payment.refunds.push({ amount, reason, at: now() }); delete o.owed; };
@@ -115,9 +120,9 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       if (!o || o.status !== 'inquiry') o = blank();
       Object.assign(o, data, { orderedAt: now() });
       if (o.coupon) { const { from, c } = coupon(o.coupon.code); c.usedBy = o.id; store.save(from); }
-      o.why = reasons(o);
+      o.why = reasons(o); ring(o, 'new');
       o.status = 'review'; tell(o, `주문을 받았습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}. 매장에서 확인하고 확정되면 이곳으로 알려 드리겠습니다. 결제는 그 뒤에 하시면 됩니다.`);
-      return o;
+      return kick(o);
     },
     ask(token, t) {
       const body = text(t, 1000, '메시지') || stop('내용을 적어 주세요.');
@@ -146,6 +151,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       const o = mine(token); need(o, 'review', 'pay', 'paid', 'making'); settled(o);
       if (o.payment && now() > when(o)) stop('받으실 시간이 지났습니다. 채팅이나 전화로 알려 주세요.', 409);
       const q = quote(o); await giveBack(o, q.refund, '손님 취소', 'cancelled').catch(() => stop('환불을 바로 처리하지 못했습니다. 매장에서 확인하고 이곳으로 알려 드리겠습니다.', 502));
+      if (o.payment) { o.gone = { was: o.status, at: now() }; ring(o, 'cancel'); } // 매장이 확인했다고 누를 때까지 맨 위에 둡니다.
       o.status = 'cancelled';
       tell(o, !o.payment ? '주문을 취소했습니다.' : q.fee ? `주문을 취소했습니다. ${won(q.fee)}을 빼고 ${won(q.refund)}을 환불합니다.` : `주문을 취소했습니다. ${won(q.refund)} 전액을 환불합니다.`);
       return o;
@@ -157,19 +163,25 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const posUndo = o => pos && o.status === 'cancelled' && o.pos?.id && !o.pos.cancelled && o.payment.refunded === o.payment.amount && now() >= (o.pos.next || 0);
   const syncPos = (id, force) => lock(id, async () => {
     const o = find(id), undo = posUndo(o); if (!undo && !(posDue(o) || (force && pos && o.payment && LIVE.includes(o.status) && !o.pos?.id))) return o;
-    try { if (undo) { await pos.cancel(o, now()); o.pos = { ...o.pos, cancelled: true, error: null }; } else o.pos = { id: String(await pos.send(o, now())), at: now() }; }
-    catch (e) { const tries = (o.pos?.tries || 0) + 1; o.pos = { ...o.pos, tries, error: e.message, next: now() + Math.min(2 ** tries, 30) * MINUTE }; }
+    try { if (undo) { await pos.cancel(o, now()); o.pos = { ...o.pos, cancelled: true, error: null }; } else o.pos = { id: String(await pos.send(o, now())), at: now() }; catchUp(o); }
+    catch (e) { catchUp(o); const tries = (o.pos?.tries || 0) + 1; o.pos = { ...o.pos, tries, error: e.message, next: now() + Math.min(2 ** tries, 30) * MINUTE }; }
     store.save(o); emit(o); return o;
   });
   // 답이 없으면 이미 나갔을 수 있어 한 번만 더 보내고, 거절되면 네 번까지 보냅니다.
-  const noteDue = o => notify && o.note && !o.note.sent && o.note.tries < 4 && NOTE_FOR[o.note.kind].includes(o.status) && now() >= o.note.next;
-  const syncNote = id => lock(id, async () => {
-    const o = find(id); if (!noteDue(o)) return o;
-    try { const by = await notify.send(o.note.kind, o, o.note.why); o.note = { ...o.note, sent: now(), by, error: null }; }
-    catch (e) { const tries = o.note.tries + (e.unknown ? 2 : 1); o.note = { ...o.note, tries, error: e.message, next: now() + tries * MINUTE }; }
-    store.save(o); emit(o); return o;
+  // note: 주문 안내, reply: 손님이 아직 못 본 매장의 답, alert: 매장 휴대전화로 가는 알림
+  const waits = n => notify && n && !n.sent && n.tries < 4 && now() >= n.next;
+  const SENDS = {
+    note: { due: o => waits(o.note) && NOTE_FOR[o.note.kind].includes(o.status), send: o => notify.send(o.note.kind, o, o.note.why, o.note.amount) },
+    reply: { due: o => waits(o.reply) && o.seenGuest < o.reply.n, send: o => notify.send('say', o, o.messages.slice(o.seenGuest).filter(m => m.from === 'shop').map(m => m.text).join('\n').slice(0, 500)) },
+    alert: { due: o => waits(o.alert) && ALERT_FOR[o.alert.kind].includes(o.status), send: o => notify.alert(o.alert.kind, o) },
+  };
+  const syncSend = (id, k) => lock(id, async () => {
+    const o = find(id); if (!SENDS[k].due(o)) return o; const n = o[k]; let done;
+    try { done = { sent: now(), by: await SENDS[k].send(o), error: null }; }
+    catch (e) { const tries = n.tries + (e.unknown ? 2 : 1); done = { tries, error: e.message, next: now() + tries * MINUTE }; }
+    catchUp(o); o[k] = { ...n, ...done }; store.save(o); emit(o); return o;
   });
-  const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); if (noteDue(o)) syncNote(o.id).catch(() => {}); return o; };
+  const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); for (const k in SENDS) if (SENDS[k].due(o)) syncSend(o.id, k).catch(() => {}); return o; };
   const confirmPayment = (...x) => settle(...x).then(kick);
   // ref: 결제창을 열 때마다 새로 붙인 번호. 승인을 요청하기 전에 hold를 남겨, 답을 못 받거나 서버가 꺼져도 두 번 결제되지 않게 합니다.
   const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
@@ -180,7 +192,8 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     if (amount !== o.total) stop('결제 금액이 주문 금액과 다릅니다.');
     if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409);
     o.hold = { ref, at: now() }; store.save(o);
-    let p; try { p = await approve(o); } catch (e) {
+    let p; try { p = await approve(o); catchUp(o); } catch (e) {
+      catchUp(o);
       if (!e.unknown) { delete o.hold; store.save(o); throw e; }
       tell(o, '결제 결과를 확인하고 있습니다. 다시 결제하지 마시고 잠시만 기다려 주세요. 매장에서 확인하고 이곳으로 알려 드리겠습니다.'); stop('결제 결과를 확인하고 있습니다. 다시 결제하지 마시고 잠시만 기다려 주세요.', 502);
     }
@@ -190,7 +203,10 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const shop = {
     list: () => store.all(),
     see(id) { const o = find(id); if (o.seenShop !== o.messages.length || o.review?.seen === false) { o.seenShop = o.messages.length; if (o.review) o.review.seen = true; store.save(o); emit(o); } return o; },
-    say(id, t) { const o = find(id); add(o, 'shop', text(t, 1000, '메시지') || stop('내용을 적어 주세요.')); o.seenShop = o.messages.length; store.save(o); emit(o, `니트커피: ${o.messages.at(-1).text}`); return o; },
+    say(id, t) { const o = find(id); add(o, 'shop', text(t, 1000, '메시지') || stop('내용을 적어 주세요.')); o.seenShop = o.messages.length;
+      // 손님이 화면에서 바로 보면 문자를 보내지 않도록 1분 기다립니다. 못 본 답이 쌓여도 문자는 한 번만 보냅니다.
+      if (notify && o.phone && !(o.reply && o.seenGuest < o.reply.n)) o.reply = { n: o.messages.length, at: now(), tries: 0, next: now() + MINUTE };
+      store.save(o); emit(o, `니트커피: ${o.messages.at(-1).text}`); return o; },
     act: (id, action, arg) => action === 'pos' ? syncPos(id, true) : act(id, action, arg).then(kick),
   };
   const act = (id, action, arg = {}) => lock(id, async () => {
@@ -203,7 +219,9 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       } else if (action === 'regive' || action === 'gaveback') { // 다시 환불하기, 직접 환불함
         const w = o.owed || stop('돌려드릴 돈이 없습니다.', 409); if (action === 'regive') await giveBack(o, w.amount, w.reason, w.to); else gaveBack(o, w.amount, w.reason);
         if (w.to) o.status = w.to; else if (o.payment.refunded === o.payment.amount && o.status !== 'done') o.status = 'cancelled';
+        plan(o, 'refund', w.reason, w.amount);
         tell(o, `${won(w.amount)}을 환불했습니다.${w.to === 'cancelled' ? ' 주문은 취소되었습니다.' : ''}`);
+      } else if (action === 'ack') { if (!o.gone) stop('확인할 취소가 없습니다.', 409); delete o.gone; store.save(o); emit(o);
       } else if (action === 'approve') {
         need(o, 'review');
         if (now() > when(o) - HOUR) stop('받으실 시간이 너무 가깝습니다. 시간을 바꿔 주세요.');
@@ -216,7 +234,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
         if (at(arg.date, arg.time) < now()) stop('이미 지난 시간입니다.');
         Object.assign(o, { date: arg.date, time: arg.time });
         const r = check(o, now()); o.freeCancel = r.freeCancel; o.deadline = Math.max(r.deadline, Math.min(now() + HOUR, when(o)));
-        if (o.status === 'paid') tell(o, `받으실 시간을 ${say(when(o))}로 바꿨습니다.`); else askPay(o);
+        if (o.status === 'paid') { plan(o, 'time'); tell(o, `받으실 시간을 ${say(when(o))}로 바꿨습니다.`); } else askPay(o);
       }
       else if (action === 'make') move(['paid'], 'making', '음료와 디저트를 준비하기 시작했습니다.');
       else if (action === 'ready') { need(o, 'paid', 'making'); if (o.way === 'pickup') plan(o, 'ready'); move(['paid', 'making'], 'ready', o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : `포장을 마쳤습니다. 매장에서 받아 가세요.`); }
@@ -227,14 +245,14 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
         if (o.way === 'delivery') stop('배달 주문은 손님과 이야기해 정해 주세요.');
         if (now() < noShowAt(o)) stop(`${say(noShowAt(o))}까지 기다려야 합니다.`);
         const fee = Math.min(o.payment.amount - o.payment.refunded, Math.floor(o.total * RULES.fees.noShow)), back = o.payment.amount - o.payment.refunded - fee;
-        await giveBack(o, back, '찾아가지 않음', 'noshow'); o.status = 'noshow'; tell(o, `약속한 시간까지 찾아가지 않으셔서 ${won(fee)}을 빼고 ${won(back)}을 환불합니다.`);
+        await giveBack(o, back, '찾아가지 않음', 'noshow'); o.status = 'noshow'; if (back) plan(o, 'refund', `약속한 시간까지 찾아가지 않으셔서 ${won(fee)}을 뺐습니다.`, back); tell(o, `약속한 시간까지 찾아가지 않으셔서 ${won(fee)}을 빼고 ${won(back)}을 환불합니다.`);
       } else if (action === 'refund') { // 우리 실수. 일부 또는 전부
         const amount = Number(arg.amount), reason = text(arg.reason, 200, '이유') || stop('환불 이유를 적어 주세요.');
         need(o, ...LIVE, 'done');
         if (!Number.isInteger(amount) || amount <= 0 || amount > o.payment.amount - o.payment.refunded) stop('환불할 금액을 확인해 주세요.');
         await giveBack(o, amount, reason);
         if (o.payment.refunded === o.payment.amount && o.status !== 'done') o.status = 'cancelled';
-        tell(o, `${won(amount)}을 환불합니다. ${reason}`);
+        plan(o, 'refund', reason, amount); tell(o, `${won(amount)}을 환불합니다. ${reason}`);
       } else if (action === 'proof') { need(o, ...LIVE, 'done'); o.proofDone = true; tell(o, `${o.proof}를 발행했습니다.`); }
       else stop('알 수 없는 요청입니다.');
       return o;
@@ -247,11 +265,12 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       if (locks.has(o.id)) continue;
       if (o.status === 'pay' && !o.hold && t > o.deadline) { o.status = 'expired'; plan(o, 'no', '결제 마감까지 결제가 확인되지 않았습니다.'); tell(o, '결제 시한이 지나 주문이 취소되었습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
       if (o.status === 'review' && t > when(o) - HOUR) { o.status = 'cancelled'; plan(o, 'no', '매장에서 제때 확인하지 못했습니다. 죄송합니다.'); tell(o, '매장에서 제때 확인하지 못해 주문을 받지 못했습니다. 죄송합니다. 시간을 바꿔 다시 주문하시거나 070-7717-0613으로 전화해 주세요.'); }
+      if (o.status === 'review' && t > when(o) - 2 * HOUR && notify?.shops && o.alert?.kind !== 'late') { ring(o, 'late'); store.save(o); } // 자동으로 닫히기 한 시간 전에 한 번 더
       if (o.status === 'ready' && o.way === 'pickup' && !o.reminded && t >= when(o) + 10 * MINUTE) { o.reminded = true; tell(o, `주문하신 메뉴가 준비되어 있습니다. ${say(noShowAt(o))}까지 보관합니다. 늦으시면 이곳에 알려 주세요.`); }
       kick(o);
     }
   }
   // 손님에게 보내도 되는 값만 고릅니다.
-  const forGuest = o => { const { why, seenShop, proofDone, pos: _, note, payment, hold, owed, ...x } = o; return { ...x, checking: !!hold, payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
+  const forGuest = o => { const { why, seenShop, proofDone, pos: _, note, reply, alert, gone, payment, hold, owed, ...x } = o; return { ...x, checking: !!hold, payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
   return { guest, shop, confirmPayment, tick, quote, noShowAt, forGuest };
 }

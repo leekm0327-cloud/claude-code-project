@@ -12,21 +12,21 @@ const order = (x = {}) => ({ way: 'pickup', date: DAY, time: '15:00', qty: { 'am
 const wait = async f => { for (let i = 0; i < 100; i++) { if (f()) return; await new Promise(r => setTimeout(r, 10)); } throw new Error('기다리다 끝남'); };
 // 솔라피 흉내: 실제로는 아무에게도 보내지 않습니다.
 async function boot(extra = {}) {
-  const sent = [], act = { fail: null, status: 200 };
+  const sent = [], all = [], act = { fail: null, status: 200 };
   const fake = http.createServer(async (q, s) => {
     let b = ''; for await (const c of q) b += c;
     const h = Object.fromEntries(q.headers.authorization.replace('HMAC-SHA256 ', '').split(', ').map(x => x.split('='))), good = h.signature === createHmac('sha256', 'secret').update(h.date + h.salt).digest('hex');
     const out = (c, j) => { s.writeHead(c, { 'content-type': 'application/json' }); s.end(JSON.stringify(j)); };
     if (!good) return out(403, { errorCode: 'SignatureDoesNotMatch', errorMessage: '서명이 다릅니다' });
     if (q.url === '/cash/v1/balance') return out(200, { balance: 12000, point: 300 });
-    a.equal(q.url, '/messages/v4/send-many/fast'); sent.push(JSON.parse(b).messages[0]);
+    a.equal(q.url, '/messages/v4/send-many/fast'); all.push(JSON.parse(b).messages); sent.push(all.at(-1)[0]);
     if (act.status !== 200) return out(act.status, {}); out(200, { failedMessageList: act.fail ? [{ statusCode: '1030', statusMessage: act.fail }] : [], groupInfo: {} });
   });
   await new Promise(r => fake.listen(0, r));
   const clock = { t: at(DAY, '08:00') }, app = createApp({ SHOP_PASSWORD: PW, DB_FILE: ':memory:', PUBLIC_URL: 'https://order.example.com', SOLAPI_API_KEY: 'key', SOLAPI_API_SECRET: 'secret', SOLAPI_FROM: '07000000000', SOLAPI_API: `http://localhost:${fake.address().port}`, ...extra }, { now: () => clock.t });
   await new Promise(r => app.server.listen(0, r)); const base = `http://localhost:${app.server.address().port}`;
   const f = async (p, body, cookie) => { const r = await fetch(base + p, { method: body ? 'POST' : 'GET', headers: { ...(body && { 'content-type': 'application/json' }), ...(cookie && { cookie }) }, body: body && JSON.stringify(body) }); return { s: r.status, c: r.headers.get('set-cookie')?.split(';')[0], j: await r.json() }; };
-  return { app, core: app.core, sent, act, clock, f, get: o => app.store.get(o.id), close: async () => { await app.close(); fake.closeAllConnections(); await new Promise(r => fake.close(r)); } };
+  return { app, core: app.core, sent, all, act, clock, f, get: o => app.store.get(o.id), close: async () => { await app.close(); fake.closeAllConnections(); await new Promise(r => fake.close(r)); } };
 }
 
 test('확정하면 결제 안내를 문자로 보내고, 접수만 했을 때는 보내지 않는다', async () => {
@@ -63,9 +63,30 @@ test('그사이 결제가 끝나면 밀린 결제 안내를 보내지 않는다'
 test('체험 서버는 손님께 보내지 않고, 매장의 시험 발송만 보낸다', async () => {
   const x = await boot({ DEMO: '1' }), o = x.core.guest.order(order()); await x.core.shop.act(o.id, 'approve'); x.core.tick(); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 0); a.equal((await x.f('/api/config')).j.notify, false);
   a.equal((await x.f('/api/shop/note', { kind: 'ok', phone: '01000000000' })).s, 401); const { c } = await x.f('/api/shop/login', { password: PW });
-  a.deepEqual((await x.f('/api/shop/note', null, c)).j, { on: true, ok: true, live: false, balance: 12300, kakao: [] });
+  a.deepEqual((await x.f('/api/shop/note', null, c)).j, { on: true, ok: true, live: false, shops: 0, balance: 12300, kakao: [] });
   a.deepEqual((await x.f('/api/shop/note', { kind: 'out', phone: '010-0000-0000' }, c)).j, { by: '문자' }); a.equal(x.sent.length, 1);
   a.equal((await x.f('/api/shop/note', { kind: 'ok', phone: '02-000-0000' }, c)).s, 502); a.equal((await x.f('/api/shop/note', { kind: 'toString', phone: '01000000000' }, c)).s, 400); a.equal(x.sent.length, 1); await x.close();
 });
 test('알림 설정이 모자라면 서버가 시작하지 않는다', () => { const e = { SHOP_PASSWORD: PW, DB_FILE: ':memory:', SOLAPI_API_KEY: 'k' }; a.throws(() => createApp(e), /SOLAPI/); a.throws(() => createApp({ ...e, SOLAPI_API_SECRET: 's', SOLAPI_FROM: '07000000000' }), /https/); });
 test('카카오에 등록할 글과 실제로 보내는 글이 같다', () => { const doc = readFileSync(new URL('../../docs/알림톡_템플릿.md', import.meta.url), 'utf8'); for (const [name, body] of Object.values(TEMPLATES)) a.ok(doc.includes(body), name); });
+
+// 매장 알림과 결제 뒤 안내
+const SHOPS = { SHOP_ALERT_TO: '010-1111-1111, 01022222222' }, still = () => new Promise(r => setTimeout(r, 30));
+const paid = async (x, i) => { const o = x.core.guest.order(order(i)); await x.core.shop.act(o.id, 'approve'); await x.core.confirmPayment(o.id, o.total, 'k' + o.id, async () => ({ method: '카드' })); await still(); x.sent.length = 0; return o; };
+test('새 주문과 늦어지는 주문을 매장 휴대전화로 한 번씩 알린다', async () => {
+  const x = await boot(SHOPS), o = x.core.guest.order(order()); await wait(() => x.get(o).alert.sent); a.deepEqual(x.all.at(-1).map(m => m.to), ['01011111111', '01022222222']);
+  const m = x.sent[0]; a.match(m.text, /새 단체주문[\s\S]*오후 3시[\s\S]*\/shop$/); a.doesNotMatch(m.text, /undefined|01000000000/); a.ok(!m.text.includes(o.token)); a.equal(x.core.forGuest(x.get(o)).alert, undefined);
+  x.core.tick(); await still(); a.equal(x.sent.length, 1); x.clock.t = at(DAY, '13:01'); x.core.tick(); await wait(() => x.sent.length === 2); a.match(x.sent[1].text, /아직 확정하지 않은/); x.core.tick(); await still(); a.equal(x.sent.length, 2); await x.close();
+});
+test('결제한 손님이 취소하면 매장에 알리고, 확인할 때까지 남긴다', async () => {
+  const x = await boot(SHOPS), o = await paid(x); await x.core.shop.act(o.id, 'make'); x.app.core.guest.cancel(o.token).catch(() => {}); await still();
+  // 결제가 연결되지 않은 서버라 환불이 막혀 환불 확인으로 남습니다. 매장이 마치면 손님께 환불을 알립니다.
+  a.equal(x.get(o).status, 'making'); a.ok(x.get(o).owed); await x.core.shop.act(o.id, 'gaveback'); await wait(() => x.sent.length); a.match(x.sent[0].text, /환불했습니다/); a.equal(x.get(o).status, 'cancelled'); await x.close();
+});
+test('결제한 뒤 시간 변경, 환불, 못 본 답장을 손님께 문자로 알린다', async () => {
+  const x = await boot(), o = await paid(x); await x.core.shop.act(o.id, 'time', { date: DAY, time: '16:00' }); await wait(() => x.sent.length); a.match(x.sent[0].text, /바뀐 시간: 1월 13일\(수\) 오후 4시/);
+  x.sent.length = 0; x.core.guest.see(o.token); x.core.shop.say(o.id, '첫 답'); x.core.shop.say(o.id, '둘째 답'); x.core.tick(); await still(); a.equal(x.sent.length, 0);
+  x.clock.t += 61000; x.core.tick(); await wait(() => x.sent.length); a.match(x.sent[0].text, /첫 답\n둘째 답/); x.core.shop.say(o.id, '셋째 답'); x.clock.t += 61000; x.core.tick(); await still(); a.equal(x.sent.length, 1);
+  x.core.guest.see(o.token); x.core.shop.say(o.id, '화면에서 본 답'); x.core.guest.see(o.token); x.clock.t += 61000; x.core.tick(); await still(); a.equal(x.sent.length, 1); await x.close();
+});
+test('매장 번호가 이상하거나 솔라피가 없으면 시작하지 않는다', () => { a.throws(() => createApp({ SHOP_PASSWORD: PW, DB_FILE: ':memory:', ...SHOPS }), /SHOP_ALERT_TO/); a.throws(() => createApp({ SHOP_PASSWORD: PW, DB_FILE: ':memory:', PUBLIC_URL: 'https://order.example.com', SOLAPI_API_KEY: 'k', SOLAPI_API_SECRET: 's', SOLAPI_FROM: '07000000000', SHOP_ALERT_TO: '02-000-0000' }), /SHOP_ALERT_TO/); });

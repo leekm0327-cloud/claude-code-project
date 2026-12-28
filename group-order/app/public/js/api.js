@@ -4,7 +4,16 @@ const call = async (path, { body, token } = {}) => {
   let r; try { r = await fetch('/api/' + path, { method: body ? 'POST' : 'GET', headers: { ...(body && { 'Content-Type': 'application/json' }), ...(token && { 'X-Order': token }) }, body: body && JSON.stringify(body) }); } catch { throw new Error('인터넷 연결을 확인하고 다시 해 주세요.'); }
   const j = await r.json().catch(() => ({})); if (!r.ok) throw Object.assign(new Error(j.error || '처리하지 못했습니다. 잠시 뒤 다시 해 주세요.'), { status: r.status }); return j;
 };
-const listen = (path, cb, again) => { const s = new EventSource('/api/' + path); let lost = false; s.onmessage = e => cb(JSON.parse(e.data)); s.onerror = () => { lost = true; }; s.onopen = () => { if (lost) { lost = false; again?.(); } }; return () => s.close(); };
+// 서버가 다시 켜지는 동안 오류를 답하면 브라우저는 다시 연결하지 않습니다. 그때는 간격을 늘려 가며 새로 엽니다.
+const listen = (path, cb, again, state) => {
+  let s, timer, lost = false, wait = 1000;
+  const open = () => {
+    s = new EventSource('/api/' + path); s.onmessage = e => cb(JSON.parse(e.data));
+    s.onopen = () => { wait = 1000; state?.(true); if (lost) { lost = false; again?.(); } };
+    s.onerror = () => { lost = true; state?.(false); if (s.readyState === 2) { timer = setTimeout(open, wait); wait = Math.min(wait * 2, 8000); } };
+  };
+  open(); return () => { clearTimeout(timer); s.close(); };
+};
 // 체험 모드나 KCP 시험용 사이트코드로 켠 서버에서는 진짜 주문으로 오해하지 않도록 맨 위에 알립니다.
 const demoBar = msg => { if (document.querySelector('.demo')) return; const p = document.createElement('p'); p.className = 'demo'; p.textContent = msg; document.body.prepend(p); };
 export const config = async () => { const c = await call('config'); skew = c.now - Date.now(); if (c.demo) demoBar('체험용입니다. 접수와 결제가 실제로 되지 않으니 실제 연락처는 적지 말아 주세요.'); else if (c.pay === 'test') demoBar('문 열기 전 시험 운영 중입니다. 결제하셔도 메뉴가 준비되지 않습니다. 카카오페이머니는 시험 중에도 돈이 실제로 나가니 고르지 말아 주세요.'); return c; };
@@ -32,4 +41,4 @@ export const guestApi = cfg => ({
     document.body.append(f); f.submit(); await new Promise(r => setTimeout(r, 8000)); f.remove();
   },
 });
-export const shopApi = { now, settings: async () => (await call('config')).settings, saveSettings: s => call('shop/settings', { body: s }), posCheck: () => call('shop/pos'), posSample: () => call('shop/pos', { body: {} }), noteCheck: () => call('shop/note'), noteSample: (kind, phone) => call('shop/note', { body: { kind, phone } }), list: () => call('shop/orders'), login: password => call('shop/login', { body: { password } }), see: id => call('shop/orders/' + id, { body: { action: 'see' } }), say: (id, text) => call('shop/orders/' + id, { body: { action: 'say', text } }), act: (id, action, arg) => call('shop/orders/' + id, { body: { ...arg, action } }), watch: (cb, again) => listen('shop/live', cb, again) };
+export const shopApi = { now, settings: async () => (await call('config')).settings, saveSettings: s => call('shop/settings', { body: s }), posCheck: () => call('shop/pos'), posSample: () => call('shop/pos', { body: {} }), noteCheck: () => call('shop/note'), noteSample: (kind, phone) => call('shop/note', { body: { kind, phone } }), list: () => call('shop/orders'), login: password => call('shop/login', { body: { password } }), see: id => call('shop/orders/' + id, { body: { action: 'see' } }), say: (id, text) => call('shop/orders/' + id, { body: { action: 'say', text } }), act: (id, action, arg) => call('shop/orders/' + id, { body: { ...arg, action } }), watch: (cb, again, state) => listen('shop/live', cb, again, state) };
