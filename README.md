@@ -9,6 +9,7 @@
 | `group-order/print/` | 인포그래픽(A3), 전단(A5 앞뒤), 제안서(A4), 카운터 안내판(A5) PDF |
 | `group-order/src/build.py` | 인쇄물의 문구와 디자인. 글이나 숫자는 여기서 고칩니다 |
 | `group-order/src/pdf.js` | 화면을 PDF로 뽑고 넘친 글자가 있는지 확인합니다 |
+| `group-order/src/card.py`, `card.js` | 가져가는 카드 두 가지(90x50mm, 재단 여백 1mm). QR은 편물 무늬로 그립니다 |
 | `group-order/app/` | 주문, 결제, 채팅 시스템. 손님 화면은 `/`, 매장 화면은 `/shop` |
 | `group-order/later/` | 포장 방법을 정한 뒤 다시 쓸 3D 포장 그림. 지금은 쓰지 않습니다 |
 | `group-order/photos/cutouts/` | 디저트 배경을 지운 원본 크기 사진(PNG). 나중에 포장 예시를 합성할 때 씁니다. 파일 이름은 `menu.js`의 메뉴 번호와 같습니다 |
