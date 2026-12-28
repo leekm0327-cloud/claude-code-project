@@ -82,7 +82,7 @@ test('자릿수가 모자란 휴대전화는 받지 않는다', () => { a.ok(pho
 test('저장할 수 없는 설정은 이유를 알려 준다', () => { const x = f => { const s = structuredClone(DEFAULTS); f(s); return settingsProblem(s); }; a.equal(x(() => {}), ''); a.match(x(s => { s.beans.silk.extra = 20000; }), /10,000원/); a.match(x(s => { for (const b in s.beans) s.beans[b].on = false; }), /하나 이상/); a.match(x(s => { s.requests = ['ㄱ'.repeat(41)]; }), /40자/); a.match(x(s => { s.review.min = 5000; }), /1,000원/); a.match(x(s => { s.review.amount = NaN; }), /쿠폰 금액/); });
 
 test('결제한 손님의 취소는 매장이 확인할 때까지 표시하고, 환불을 문자로 적어 둔다', async () => {
-  const sent = [], s = setup(undefined, { notify: { shops: 1, send: async (k, o, why, amount) => { sent.push([k, amount]); return '문자'; }, alert: async k => { sent.push(k); return '1/1'; } } }), rest = () => new Promise(r => setTimeout(r, 10));
+  const sent = [], s = setup(undefined, { notify: { shops: 1, send: async (k, o, why, amount) => { sent.push([k, amount]); return { by: '알림톡' }; }, alert: async k => { sent.push(k); return { by: '알림톡' }; } } }), rest = () => new Promise(r => setTimeout(r, 10));
   const o = await s.paid(); await s.core.shop.act(o.id, 'make'); await rest(); sent.length = 0; const g = await s.core.guest.cancel(o.token); await rest();
   a.equal(s.store.get(o.id).gone.was, 'making'); a.deepEqual(sent, ['cancel']); a.equal(s.core.forGuest(g).gone, undefined);
   await s.core.shop.act(o.id, 'ack'); a.equal(s.store.get(o.id).gone, undefined); await rej(() => s.core.shop.act(o.id, 'ack'), /없습니다/);
@@ -91,7 +91,7 @@ test('결제한 손님의 취소는 매장이 확인할 때까지 표시하고, 
 });
 test('환불을 기다리는 사이에 온 메시지를 잃지 않는다', async () => { const s = setup(), o = await s.paid(), p = s.core.shop.act(o.id, 'refund', { amount: 1000, reason: '빠진 음료' }); await 0; await 0; s.core.guest.ask(o.token, '환불 중에 쓴 말'); await p; a.ok(s.store.get(o.id).messages.some(m => m.text === '환불 중에 쓴 말')); });
 test('문자를 보내는 사이에 온 메시지를 잃지 않는다', async () => {
-  let s, o; s = setup(undefined, { notify: { send: async () => { s.core.guest.ask(o.token, '보내는 중에 쓴 말'); return '문자'; } } }); o = s.core.guest.order(s.input()); await s.core.shop.act(o.id, 'approve'); await new Promise(r => setTimeout(r, 10));
+  let s, o; s = setup(undefined, { notify: { send: async () => { s.core.guest.ask(o.token, '보내는 중에 쓴 말'); return { by: '알림톡' }; } } }); o = s.core.guest.order(s.input()); await s.core.shop.act(o.id, 'approve'); await new Promise(r => setTimeout(r, 10));
   const x = s.store.get(o.id); a.ok(x.note.sent); a.ok(x.messages.some(m => m.text === '보내는 중에 쓴 말'));
 });
 test('임시 휴무일에는 새 주문을 받지 않고, 다른 날은 받는다', () => {

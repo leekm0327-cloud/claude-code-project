@@ -45,9 +45,9 @@ sh demo/build.sh                                           # 서버 없이 보�
 | `KCP_SITE_CODE` | NHN KCP 사이트코드 다섯 자리. 없으면 결제가 막힙니다. 시험용 `T0000`이면 KCP 시험 서버로 연결하고 화면 맨 위에 시험 운영 안내가 나옵니다 |
 | `KCP_CERT`, `KCP_KEY`, `KCP_KEY_PASSWORD` | KCP 서비스 인증서 파일의 내용, 개인키 파일의 내용, 개인키 비밀번호. 사이트코드와 함께 넷을 모두 넣어야 합니다 |
 | `TOSSPLACE_ACCESS_KEY`, `TOSSPLACE_SECRET_KEY`, `TOSSPLACE_MERCHANT_ID` | 토스 포스 연결 키와 가맹점 ID. 셋을 모두 넣으면 받는 날 문 여는 시간에 포스로 주문을 넣고 주문서 출력을 요청합니다. 비워 두면 포스 없이 돌아갑니다 |
-| `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_FROM` | 손님 알림을 보내는 솔라피의 연결 키 두 개와 등록한 발신번호(숫자만). 셋과 https `PUBLIC_URL`이 있으면 손님께 문자를 보냅니다. `DEMO=1`이면 매장 설정의 시험 발송만 나갑니다 |
-| `SHOP_ALERT_TO` | 새 주문, 확정이 늦어지는 주문, 결제한 손님의 취소를 문자로 받을 매장 휴대전화. 쉼표로 나눠 다섯 개까지. 솔라피 설정이 있어야 하고 `DEMO=1`이면 시험 발송만 나갑니다 |
-| `KAKAO_PF_ID`, `KAKAO_T_NO`, `KAKAO_T_READY`, `KAKAO_T_OUT` | 솔라피에 연결한 카카오톡 채널 번호와 승인받은 템플릿 번호. 번호를 넣은 안내부터 문자 대신 알림톡으로 나갑니다 |
+| `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_FROM` | 손님 알림을 보내는 솔라피의 연결 키 두 개와 등록한 발신번호(숫자만). 셋과 https `PUBLIC_URL`이 있고 아래 템플릿이 승인되면 손님께 알림톡을 보냅니다. 솔라피가 해외 서버의 문자를 막아 문자는 보내지 않습니다. `DEMO=1`이면 매장 설정의 시험 발송만 나갑니다 |
+| `SHOP_ALERT_TO` | 새 주문, 확정이 늦어지는 주문, 결제한 손님의 취소를 알림톡으로 받을 매장 휴대전화. 쉼표로 나눠 다섯 개까지. 솔라피 설정이 있어야 하고 `DEMO=1`이면 시험 발송만 나갑니다 |
+| `KAKAO_PF_ID`, `KAKAO_T_OK`, `KAKAO_T_NO`, `KAKAO_T_READY`, `KAKAO_T_OUT`, `KAKAO_T_TIME`, `KAKAO_T_REFUND`, `KAKAO_T_SAY`, `KAKAO_T_SHOP` | 솔라피에 연결한 카카오톡 채널 번호와 승인받은 템플릿 번호. 번호를 넣은 안내만 나가고, 번호가 없는 안내는 매장 화면에 보내지 못했다고 나옵니다 |
 | `PUBLIC_URL` | 실제 주소. 예: `https://order.example.com` |
 | `DB_FILE` | 주문이 쌓이는 파일. 지워지지 않는 디스크에 두어야 합니다 |
 | `TRUST_PROXY` | 앞에 프록시가 하나 있으면 `1` |
