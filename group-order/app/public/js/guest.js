@@ -13,8 +13,8 @@ const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '�
 // 받는 방법에 맞춰 날짜와 시간을 여쭙는 말
 const ASK = { none: { day: '며칠에 필요하신가요', hour: '몇 시에 필요하신가요' }, pickup: { day: '며칠에 가지러 오시나요', hour: '몇 시에 가지러 오시나요' }, delivery: { day: '며칠에 가져다드릴까요', hour: '몇 시에 가져다드릴까요' } };
 
-export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '' } = {}) {
-  let order = null, stop = null, talk = null, tried = false, draft = null, set = api.settings();
+export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '', look = () => 'rows' } = {}) {
+  let order = null, stop = null, talk = null, tried = false, draft = null, shown = {}, set = api.settings();
   const now = () => api.now(), today = () => R.dateOf(now());
   const bar = `<header class="bar">${logoSvg('mark')}<span class="tools"><button type="button" class="link" data-do="lookup">주문 찾기</button><button type="button" class="link" data-do="ask">문의하기</button></span></header>`;
   const sheet = node(`<dialog aria-label="문의하기"><div class="sheet"><header><h2>문의하기</h2><button data-x class="link">닫기</button></header><div></div></div></dialog>`);
@@ -126,7 +126,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
   // 1인 세트와 하나씩 고르기를 오가도 양쪽에서 고르신 것을 지우지 않습니다.
   function mode(to) {
-    if (to === draft.mode) return; draft.mode = to;
+    if (to === draft.mode) return; draft.mode = to; shown = {};
     if (to === 'menu') {
       draft.kitWas = draft.kit; draft.kit = null;
       if (draft.other) ({ qty: draft.qty, split: draft.split } = draft.other); else if (!lines().length) people(draft.people || 1, true);
@@ -155,7 +155,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
   const mixer = (key, label, name) => `<div class="st on" data-mix="${key}"><span>${label}</span><button type="button" data-mx="${key}" data-by="-1" aria-label="${name} 하나 빼기">−</button><input id="x-${key.replace(':', '-')}" data-mx="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-mx="${key}" data-by="1" aria-label="${name} 하나 더하기">+</button></div>`;
   function sets() {
-    const l = kitList(); if (!canSet()) return; const row = (name, id, list) => `<div class="mi" data-row="${id}"><div class="nm">${name}</div><div class="ct">${list.map(x => mixer(...x)).join('')}</div></div>`;
+    const l = kitList(); if (!canSet()) return; const row = (name, id, list) => `<div class="mi" data-row="${id}"><div class="nm">${name}</div><div class="tp">${list.map(x => mixer(...x)).join('')}</div></div>`;
     const low = (ids, f) => Math.min(...ids.map(f)), quick = SET_DRINKS.filter(id => l.drink.includes(id)), more = l.drink.filter(id => !quick.includes(id)), price = id => named(id).price;
     $$(root, '[data-modes]').innerHTML = `<button type="button" data-mode="set"><b>1인 세트</b><em>음료 + 디저트 하나씩</em><span>${won(low(l.drink, price) + low(l.dessert, price))}부터</span></button><button type="button" data-mode="menu"><b>하나씩 고르기</b><em>음료만 주문해도 좋아요</em><span>${won(low(l.drink, price))}부터</span></button>`;
     $$(root, '[data-sets]').innerHTML = quick.map(id => `<button type="button" data-set="${id}"><b>${named(id).name}</b><span data-cost></span></button>`).join('') + (more.length ? '<button type="button" data-do="more"><b>다른 음료</b><span data-other></span></button>' : '');
@@ -186,11 +186,13 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const off = m => `<div class="nm">${m.name}<span>품절. 지금은 주문받지 않습니다</span></div>`;
     const row = (m, list) => `<div class="mi"><span class="ph">${m.photo ? `<img src="img/${m.id}.webp" width="256" height="256" alt="" loading="lazy">` : '사진<br>준비 중'}</span>${sold(m.id) ? off(m) : nm(m) + steps(list)}</div>`;
     const pick = (m, n, bean) => `<div class="pick" data-pick="${m.id}-${bean}" data-n0="${n}"><div class="chips" role="group" aria-label="${m.name} 원두">${on.map(b => `<button type="button" data-bean="${m.id}:${n}:${b.id}" aria-pressed="${b.id === bean}" ${b.id !== bean && draft.split[m.id].includes(b.id) ? 'disabled' : ''}>${b.name}${set.beans[b.id].extra ? ` +${won(set.beans[b.id].extra)}` : ''}</button>`).join('')}</div><p class="sub">${BEANS.find(b => b.id === bean).note}</p></div>`;
-    // 차갑게와 따뜻하게의 칸을 맞춥니다. 한쪽만 되는 음료는 다른 칸에 없음이라고 적습니다.
-    const pair = (m, list) => `<div class="ct">${Object.keys(TEMPS).map(t => { const i = list.find(x => x.temp === t); return i ? stepper(i.key, TEMPS[t], i.label) : `<div class="st no"><span>${TEMPS[t]}</span><em>없음</em></div>`; }).join('')}</div>`;
+    // 온도마다 한 줄. 이름표를 수량 바로 옆에 둡니다. 한쪽만 되는 음료는 그 줄만 나옵니다.
+    const pair = list => `<div class="tp">${list.map(i => stepper(i.key, TEMPS[i.temp] + (tempsOf(i).length > 1 ? '' : '만'), i.label).replace('class="st"', `class="st ${i.temp}"`)).join('')}</div>`;
+    const fold = look() === 'fold', head = m => `<div class="nm">${m.name}<span>${won(m.price)}</span>${m.note ? `<span class="nt">${m.note}</span>` : ''}</div>`;
+    const body = m => m.bean === false ? `<div class="mi">${fold ? '' : head(m)}${pair(it.filter(i => i.id === m.id))}</div>`
+      : draft.split[m.id].map((bean, n) => `<div class="mi">${n ? `<div class="nm">${m.name}<button type="button" class="link" data-unsplit="${m.id}:${n}">빼기</button></div>` : fold ? '' : head(m)}${pair(it.filter(i => i.id === m.id && i.bean === bean))}</div>${pick(m, n, bean)}`).join('') + (draft.split[m.id].length < on.length ? `<button type="button" class="link" data-split="${m.id}">다른 원두로 나눠 담기</button>` : '');
     const dr = m => sold(m.id) ? `<div class="dr"><div class="mi">${off(m)}</div></div>`
-      : m.bean === false ? `<div class="dr"><div class="mi"><div class="nm">${m.name}<span>${won(m.price)}</span>${m.note ? `<span class="nt">${m.note}</span>` : ''}</div>${pair(m, it.filter(i => i.id === m.id))}</div></div>`
-      : `<div class="dr">${draft.split[m.id].map((bean, n) => `<div class="mi">${n ? `<div class="nm">${m.name}<button type="button" class="link" data-unsplit="${m.id}:${n}">빼기</button></div>` : nm(m)}${pair(m, it.filter(i => i.id === m.id && i.bean === bean))}</div>${pick(m, n, bean)}`).join('')}${draft.split[m.id].length < on.length ? `<button type="button" class="link" data-split="${m.id}">다른 원두로 나눠 담기</button>` : ''}</div>`;
+      : fold ? `<div class="dr fo"><button type="button" class="dh" data-show="${m.id}">${head(m)}<span data-in></span></button><div data-body>${body(m)}</div></div>` : `<div class="dr">${body(m)}</div>`;
     const list = MENU.filter(m => m.kind === 'drink');
     $$(root, '[data-drinks]').innerHTML = [...new Set(list.map(m => m.group))].map(g => `<div class="grp" role="group" aria-label="${g}"><h3>${g}</h3><div>${list.filter(m => m.group === g).map(dr).join('')}</div></div>`).join('');
     $$(root, '[data-sweets]').innerHTML = MENU.filter(m => m.kind === 'dessert').map(m => row(m, it.filter(i => i.id === m.id))).join('');
@@ -241,6 +243,11 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     for (const e of root.querySelectorAll('[data-pick]')) { const [id, bean] = e.dataset.pick.split('-'); e.hidden = !cups(id, bean) && draft.split[id].length === 1; } // 담은 음료만 원두를 보여 줍니다.
     for (const e of root.querySelectorAll('[data-split]')) e.hidden = draft.split[e.dataset.split].some(b => !cups(e.dataset.split, b));
     const all = l.reduce((a, x) => a + (x.kind === 'drink' ? x.qty : 0), 0), gap = q('[data-gap]'); gap.hidden = !draft.people || !all || all === draft.people; if (!gap.hidden) gap.innerHTML = `${draft.people}명이 드시는데 음료는 ${all}잔입니다. <button type="button" class="link" data-do="refill">인원에 맞춰 다시 채우기</button>`;
+    // 접어 두는 배치. 담은 음료는 열어 두고, 닫으면 담은 잔 수를 보여 줍니다.
+    for (const e of root.querySelectorAll('[data-show]')) {
+      const id = e.dataset.show, n = t => Object.keys(draft.qty).reduce((a, k) => a + (k.startsWith(`${id}-${t}`) ? draft.qty[k] : 0), 0), has = tempsOf(named(id)).filter(n), open = shown[id] ?? has.length > 0, x = $$(e, '[data-in]');
+      e.setAttribute('aria-expanded', String(open)); e.nextElementSibling.hidden = !open; x.innerHTML = !open && has.length ? has.map(t => `${TEMPS[t]} <b>${n(t)}</b>`).join('<br>') : `<i aria-hidden="true">${open ? '−' : '+'}</i>`; if (open) shown[id] = true;
+    }
     kits();
     q('[data-do=sweet]').hidden = !first('dessert'); q('[data-do=sweet]').textContent = sweets() ? '디저트 모두 빼기' : first('dessert') === 'fpl' ? '휘낭시에를 한 분에 하나씩 담기' : `${MENU.find(m => m.id === first('dessert'))?.name}, 한 분에 하나씩 담기`;
     for (const b of root.querySelectorAll('[data-way]')) b.setAttribute('aria-pressed', String(b.dataset.way === draft.way)); for (const b of root.querySelectorAll('[data-recv]')) b.setAttribute('aria-pressed', String(set.receive[b.dataset.recv] === draft.receive));
@@ -305,7 +312,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset, flip = (a, x) => a.includes(x) ? a.filter(y => y !== x) : [...a, x];
     if (d.k && d.d) { draft.qty[d.k] = clamp((draft.qty[d.k] || 0) + Number(d.d)); if (!d.k.includes('-')) draft.each = false; }
     else if (d.set) { pickSet(d.set); $$(root, SET_DRINKS.includes(d.set) ? `[data-set="${d.set}"]` : '[data-do=more]')?.focus({ preventScroll: true }); } else if (d.treat) { draft.kit.dessert = { [d.treat]: 1 }; fillKit(); } else if (d.mx) mixTo(d.mx, mixAt(d.mx) + Number(d.by));
-    else if (d.mode) { mode(d.mode); $$(root, `[data-mode="${d.mode}"]`)?.focus({ preventScroll: true }); } else if (d.do === 'more') draft.more = !draft.more;
+    else if (d.mode) { mode(d.mode); $$(root, `[data-mode="${d.mode}"]`)?.focus({ preventScroll: true }); } else if (d.do === 'more') draft.more = !draft.more; else if (d.show) shown[d.show] = !shown[d.show];
     else if (d.p) people(Math.max(1, (draft.people || 0) + Number(d.p))); else if (d.n) people(d.n);
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     else if (d.day) { draft.dated = true; pickDay(d.day); } else if (d.time) draft.time = d.time; else if (d.hour) pickHour(d.hour);

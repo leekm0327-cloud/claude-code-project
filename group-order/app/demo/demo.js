@@ -6,7 +6,7 @@ import { mountShop } from '../public/js/shop.js';
 import { tidySettings, settingsProblem } from '../public/shared/menu.js';
 const copy = x => x && JSON.parse(JSON.stringify(x)), rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, '0')).join('');
 function start(saved = {}) {
-  const m = new Map((saved.orders || []).map(o => [o.id, o])), G = new Set(), S = new Set(), guest = { token: saved.token || null }, shop = { id: saved.id || null }; let view = saved.view || 'guest', set = tidySettings(saved.set), page;
+  const m = new Map((saved.orders || []).map(o => [o.id, o])), G = new Set(), S = new Set(), guest = { token: saved.token || null }, shop = { id: saved.id || null }; let look = 'fold', view = saved.view || 'guest', set = tidySettings(saved.set), page;
   const core = createCore({ store: { get: i => copy(m.get(i)), byToken: t => copy([...m.values()].find(o => o.token === t)), byCoupon: c => copy([...m.values()].find(o => o.review?.coupon?.code === c)), save: o => m.set(o.id, copy(o)), all: () => [...m.values()].map(copy) }, pay: { refund: async () => {} }, settings: () => set, pos: { send: async () => 'demo', cancel: async () => {} },
     emit: o => { const c = copy(o); setTimeout(() => { for (const [t, f] of G) if (t === c.token) f(core.forGuest(c)); for (const f of S) f(c); }); }, newId: () => `KN${R.dateOf(Date.now()).slice(2).replaceAll('-', '')}-${rnd(3).toUpperCase()}`, newToken: () => rnd(16), newCode: () => couponCode(crypto.getRandomValues(new Uint8Array(8))) });
   const g = async f => core.forGuest(await f()), now = Date.now, test = o => core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' }));
@@ -21,7 +21,9 @@ function start(saved = {}) {
       try { core.guest.order({ ...base, way: 'delivery', addr: '예시 빌딩 8층', time: '17:00', qty: { 'ame-ice-cotton': 18, 'ame-ice-silk': 6, 'ame-hot-cotton': 8, 'ame-hot-decaf': 2 }, name: '예시 인사팀', proof: '카드 영수증', requests: ['컵마다 메뉴 이름을 적어 주세요'] }); } catch {}
     }
     document.getElementById('to-guest').onclick = () => show('guest'); document.getElementById('to-shop').onclick = () => show('shop');
-    page = mountGuest(document.getElementById('guest'), gapi, { state: guest }); mountShop(document.getElementById('shop'), sapi, { state: shop }); show(view); setInterval(core.tick, 30000);
+    // 음료 배치를 바꿔 가며 비교합니다.
+    for (const b of document.querySelectorAll('[data-look]')) b.onclick = () => { look = b.dataset.look; for (const x of document.querySelectorAll('[data-look]')) x.setAttribute('aria-pressed', String(x === b)); show('guest'); document.querySelector('[data-mode=menu][aria-pressed=false]')?.click(); document.getElementById('menu')?.scrollIntoView(); scrollBy(0, -110); };
+    page = mountGuest(document.getElementById('guest'), gapi, { state: guest, look: () => look }); mountShop(document.getElementById('shop'), sapi, { state: shop }); show(view); setInterval(core.tick, 30000);
   })();
 }
 const hot = window.claude?.hot; if (hot?.ready) hot.ready(start); else start(hot?.data);
