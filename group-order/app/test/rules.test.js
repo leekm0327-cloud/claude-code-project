@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import * as R from '../public/shared/rules.js';
+import { MENU, SETS, SET_DESSERTS, share, toLines } from '../public/shared/menu.js';
 const eq = assert.equal;
 const D = (qty, price = 5000) => ({ kind: 'drink', price, qty }), F = qty => ({ kind: 'dessert', price: 3200, qty });
 const run = (date, time, lines, now, way = 'pickup') => R.check({ way, date, time, lines }, R.at(...now));
@@ -28,3 +29,16 @@ test('빈 주문', () => eq(codes(run(WED, '15:00', [], [WED, '09:00'])), 'empty
 
 test('받는 시간은 10분 간격이고 시와 분으로 나뉜다', () => { const h = R.hoursIn(SUN); assert.deepEqual(h[0], ['09', ['09:00', '09:10', '09:20', '09:30', '09:40', '09:50']]); assert.deepEqual(h.at(-1), ['18', ['18:00']]); assert.deepEqual(h.flatMap(x => x[1]), R.slots(SUN)); });
 test('바쁜 시간이면 바로 앞뒤 시간을 권한다', () => { assert.deepEqual(run(WED, '12:10', [D(30)], [TUE, '09:00']).problems.find(x => x.code === 'peak').times, ['11:50', '13:40']); });
+
+test('세트는 인원수만큼 빠짐없이 나뉘고 값은 메뉴 가격의 합입니다', () => {
+  for (const parts of [{ a: 1 }, { a: 1, b: 1 }, { a: 7, b: 13 }, { a: 1, b: 1, c: 1, d: 1 }]) for (let n = 1; n <= 200; n++) eq(Object.values(share(parts, n)).reduce((a, b) => a + b, 0), n);
+  assert.deepEqual(share({ a: 1, b: 1 }, 15), { a: 8, b: 7 });
+  const price = id => MENU.find(m => m.id === id).price;
+  assert.deepEqual(SETS.flatMap(s => SET_DESSERTS.map(d => price(s.drink) + price(d))), [8200, 8400, 9000, 9200]);
+});
+
+test('한쪽 온도만 되는 음료와 원두를 고르지 않는 음료', () => {
+  const l = toLines({ 'whi-ice': 2, 'whi-hot': 3, 'som-hot': 1, 'esp-ice-cotton': 4, 'esp-hot-cotton': 1, 'mat-ice-cotton': 5 });
+  assert.deepEqual(l.map(x => [x.label, x.qty, x.price]), [['에스프레소 따뜻하게, 코튼', 1, 5000], ['화이트 차갑게', 2, 6500], ['솜 따뜻하게', 1, 6000]]);
+  eq(new Set(MENU.map(m => m.id)).size, MENU.length);
+});
