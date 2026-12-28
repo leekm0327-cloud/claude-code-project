@@ -1,5 +1,5 @@
 import * as R from '../shared/rules.js';
-import { STATUS, LIVE, NOTE_FOR, isTrial, byHand } from '../shared/core.js';
+import { HAND_PAID, STATUS, LIVE, NOTE_FOR, isTrial, byHand } from '../shared/core.js';
 import { BEANS, MENU } from '../shared/menu.js';
 import { logoSvg } from './logo.js';
 import { esc, $$, chat, tel, stars, bizNo } from './ui.js';
@@ -35,8 +35,9 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
   }
   const NEXT = { review: [['approve', '주문 확정하기'], ['time', '시간 바꾸기'], ['decline', '어렵다고 답하기']], pay: [['time', '시간 바꾸기'], ['decline', '주문 닫기']], paid: [['make', '만들기 시작'], ['time', '시간 바꾸기'], ['refund', '환불하기']], making: [['ready', '포장 완료'], ['refund', '환불하기']], ready: [['done', '전달 완료'], ['noshow', '안 찾아가심'], ['refund', '환불하기']], out: [['done', '전달 완료'], ['refund', '환불하기']], done: [['refund', '환불하기']] };
   function acts(o) {
-    const due = o.owed ? [['regive', '다시 환불하기'], ['gaveback', '직접 환불함']] : o.hold ? [['paidyes', '결제되었습니다'], ['paidno', '결제되지 않았습니다']] : o.gone ? [['ack', '확인했습니다']] : null; if (due) return due.map(([k, t]) => `<button class="alt" data-act="${k}">${t}</button>`).join('');
+    const due = o.owed ? [...(o.payment.direct ? [] : [['regive', '다시 환불하기']]), ['gaveback', '직접 환불함']] : o.hold ? [['paidyes', '결제되었습니다'], ['paidno', '결제되지 않았습니다']] : o.gone ? [['ack', '확인했습니다']] : null; if (due) return due.map(([k, t]) => `<button class="alt" data-act="${k}">${t}</button>`).join('');
     let a = [...(NEXT[o.status] || [])]; if (o.status === 'ready' && o.way === 'delivery') a = [['out', '배달 출발'], ['refund', '환불하기']];
+    if (o.status === 'pay' && R.byShop(o.total)) a.unshift(['paidself', '직접 결제받음']);
     if (o.payment && !o.proofDone && byHand(o) && [...LIVE, 'done'].includes(o.status)) a.push(['proof', `${o.proof} 발행함`]);
     const main = !['done', 'pay'].includes(o.status);
     return a.map(([k, t], i) => `<button class="${i || !main ? 'alt' : 'go'}" data-act="${k}">${t}</button>`).join('');
@@ -46,9 +47,10 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
     return `<span class="hm"><span class="field"><label for="s-h">시</label><select id="s-h">${hs.map(x => opt(x[0], R.say(R.at(date, x[0] + ':00')).replace(/^.*?\) /, ''), x[0] === h)).join('')}</select></span><span class="field"><label for="s-m">분</label><select id="s-m">${l.map(x => opt(x.slice(3), x.slice(3) + '분', x === t)).join('')}</select></span></span><input type="hidden" id="s-time" name="time" value="${t}">`;
   }
   const FORMS = {
+    paidself: o => `<p style="flex:1 1 100%">${won(o.total)}을 이미 받으셨을 때만 누르세요. 손님께 결제를 확인했다고 알립니다.</p><div class="field"><label for="s-method">받으신 방법</label><select id="s-method" name="method">${HAND_PAID.map(x => `<option>${x}</option>`).join('')}</select></div><button class="go">결제받았다고 기록하기</button>`,
     paidyes: () => '<div class="field"><label for="s-key">KCP 거래번호 14자리</label><input id="s-key" name="key" inputmode="numeric" autocomplete="off" maxlength="20" required></div><button class="go">결제 확인하기</button>',
     paidno: () => '<p style="flex:1 1 100%">KCP 파트너관리자에 이 주문의 승인이 없을 때만 누르세요. 손님이 다시 결제할 수 있게 됩니다.</p><button class="go">결제되지 않았다고 알리기</button>',
-    gaveback: o => `<p style="flex:1 1 100%">${won(o.owed.amount)}을 KCP 파트너관리자나 계좌로 이미 돌려드렸을 때만 누르세요. 여기서는 돈이 나가지 않습니다.</p><button class="go">환불했다고 기록하기</button>`,
+    gaveback: o => `<p style="flex:1 1 100%">${won(o.owed.amount)}을 ${o.payment.direct ? '계좌나 매장 카드 단말기로' : 'KCP 파트너관리자나 계좌로'} 이미 돌려드렸을 때만 누르세요. 여기서는 돈이 나가지 않습니다.</p><button class="go">환불했다고 기록하기</button>`,
     time: o => { const t = R.dateOf(api.now()), ds = Array.from({ length: 31 }, (_, i) => R.addDays(t, i)).filter(d => R.slots(d).length && d <= R.lastMove(o, api.now())); return `<div class="field"><label for="s-date">날짜</label><select id="s-date" name="date">${ds.map(d => `<option value="${d}" ${d === o.date ? 'selected' : ''}>${R.say(R.at(d, '00:00')).replace(/\).*/, ')')}${closed.includes(d) ? ' 휴무' : ''}</option>`).join('')}</select></div><div class="field" data-hm>${hm(o.date, o.time)}</div><button class="go">${o.status === 'review' ? '이 시간으로 확정하기' : '이 시간으로 바꾸기'}</button>`; },
     make: o => `<p style="flex:1 1 100%">${R.say(when(o)).replace(/\).*/, ')')} 주문입니다. 지금 시작할까요?</p><button class="go">지금 시작하기</button>`,
     decline: o => `<div class="field"><label for="s-reason">손님께 드릴 말씀</label><input id="s-reason" name="reason" maxlength="200" value="${o.status === 'review' ? '그 시간에는 주문이 몰려 있습니다.' : ''}"></div><button class="go">답하고 주문 닫기</button>`,
@@ -71,14 +73,14 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
     if ((unread(o) || fresh1(o)) && root.offsetParent !== null && !document.hidden) api.see(o.id).then(take, () => {});
     const q = s => $$(det, s), has = !!o.lines;
     q('[data-h]').textContent = has ? `${R.say(when(o))} ${o.way === 'delivery' ? '배달' : '픽업'}` : '주문 전 문의'; q('[data-s]').textContent = [has && `${o.name} ${tel(o.phone)}`, STATUS[o.status], o.status === 'review' && o.why.length && `확인할 것: ${o.why.join(', ')}`, o.status === 'paid' && `${R.timeOf(startAt(o))}에 만들기 시작하면 맞습니다`, has && proofSay(o), o.payment?.refunded && `환불 ${won(o.payment.refunded)}`].filter(Boolean).join('. ');
-    q('[data-due]').hidden = !(o.owed || o.hold || o.gone); q('[data-due]').textContent = o.owed ? `${won(o.owed.amount)}을 아직 돌려드리지 못했습니다. ${o.owed.error} 계좌이체는 결제한 날이 지나면 바로 취소되지 않을 수 있습니다.` : o.hold ? `결제 승인 결과를 받지 못했습니다. KCP 파트너관리자에서 주문번호 ${o.hold.ref}를 찾아 결제가 되었는지 골라 주세요.` : o.gone ? (o.gone.was === 'making' ? '만드는 중에 손님이 취소했습니다. 만들기를 멈춰 주세요.' : '결제까지 마친 손님이 취소했습니다. 준비하지 않으셔도 됩니다.') : '';
+    q('[data-due]').hidden = !(o.owed || o.hold || o.gone || (o.status === 'pay' && R.byShop(o.total))); q('[data-due]').textContent = o.owed ? `${won(o.owed.amount)}을 아직 돌려드리지 못했습니다. ${o.owed.error}${o.payment.direct ? '' : ' 계좌이체는 결제한 날이 지나면 바로 취소되지 않을 수 있습니다.'}` : o.hold ? `결제 승인 결과를 받지 못했습니다. KCP 파트너관리자에서 주문번호 ${o.hold.ref}를 찾아 결제가 되었는지 골라 주세요.` : o.status === 'pay' && R.byShop(o.total) ? `${won(R.payMax())}이 넘어 손님이 화면에서 결제할 수 없습니다. 결제 방법을 채팅이나 전화로 알려 드리고, 돈을 받으면 직접 결제받음을 눌러 주세요. ${R.say(o.deadline)}까지 누르지 않으면 주문이 취소됩니다.` : o.gone ? (o.gone.was === 'making' ? '만드는 중에 손님이 취소했습니다. 만들기를 멈춰 주세요.' : '결제까지 마친 손님이 취소했습니다. 준비하지 않으셔도 됩니다.') : '';
     const want = acts(o); if (q('[data-acts]').dataset.was !== want) { q('[data-acts]').innerHTML = want; q('[data-acts]').dataset.was = want; } // 누르는 중에 다시 그리지 않도록
      q('[data-note]').textContent = noteText(o); q('[data-note]').className = lost(o) ? 'bad' : ''; q('[data-pos]').textContent = posText(o); q('[data-posgo]').hidden = !(api.pos && o.payment && LIVE.includes(o.status) && !o.pos?.id); q('[data-paper]').hidden = !has; talk.set(o.messages);
     if (has) q('[data-slip]').innerHTML = slip(o); q('[data-rv]').innerHTML = o.review ? `<h2 style="margin-bottom:14px">손님 후기</h2>${rv(o)}` : '';
   }
   const noteText = o => [guestNote(o), o.reply && !o.reply.sent && o.reply.tries >= 4 && o.seenGuest < o.reply.n ? `손님이 답을 아직 못 보셨고 알림톡도 보내지 못했습니다. ${o.reply.error}` : '', o.alert?.error && !o.alert.sent ? `매장 휴대전화로 알리지 못했습니다. ${o.alert.error}` : ''].filter(Boolean).join(' ');
   const guestNote = o => !o.note || !NOTE_FOR[o.note.kind].includes(o.status) ? '' : o.note.sent ? `손님께 ${o.note.by}으로 안내를 보냈습니다.` : o.note.error ? `손님께 안내를 보내지 못했습니다. ${o.note.error} ${lost(o) ? '전화로 직접 알려 주세요.' : '자동으로 다시 보냅니다.'}` : '';
-  const posText = o => !o.payment || !api.pos ? '' : o.pos?.cancelled ? '토스 포스에서도 취소했습니다.' : o.status === 'cancelled' && o.pos?.id && o.payment.refunded === o.payment.amount ? (o.pos.error ? `토스 포스에서 취소하지 못했습니다: ${o.pos.error} 자동으로 다시 시도합니다. 급하면 포스에서 직접 취소해 주세요.` : '토스 포스에서 취소하는 중입니다.') : o.pos?.id ? (o.payment.refunded ? '토스 포스에 넣은 뒤 일부를 환불했습니다. 포스 매출은 직접 맞춰 주세요.' : '토스 포스에 넣고 주문서를 뽑았습니다.') : o.pos?.error ? `토스 포스에 넣지 못했습니다: ${o.pos.error}.${isTrial(o) ? '' : ' 자동으로 다시 시도합니다.'}` : LIVE.includes(o.status) ? isTrial(o) ? '체험 주문이라 토스 포스에 자동으로 들어가지 않습니다. 누르면 0원으로 들어가고 주문서가 나옵니다.' : '토스 포스에는 받는 날 문 여는 시간에 자동으로 들어갑니다.' : '';
+  const posText = o => !o.payment || !api.pos ? '' : o.pos?.cancelled ? '토스 포스에서도 취소했습니다.' : o.status === 'cancelled' && o.pos?.id && o.payment.refunded === o.payment.amount ? (o.pos.error ? `토스 포스에서 취소하지 못했습니다: ${o.pos.error} 자동으로 다시 시도합니다. 급하면 포스에서 직접 취소해 주세요.` : '토스 포스에서 취소하는 중입니다.') : o.pos?.id ? (o.payment.refunded ? '토스 포스에 넣은 뒤 일부를 환불했습니다. 포스 매출은 직접 맞춰 주세요.' : '토스 포스에 넣고 주문서를 뽑았습니다.') : o.pos?.error ? `토스 포스에 넣지 못했습니다: ${o.pos.error}.${isTrial(o) ? '' : ' 자동으로 다시 시도합니다.'}` : LIVE.includes(o.status) ? o.payment.direct && !isTrial(o) ? '직접 결제받은 주문이라 토스 포스에는 받는 날 문 여는 시간에 0원으로 들어갑니다. 매출은 포스에 따로 넣어 주세요.' : isTrial(o) ? '체험 주문이라 토스 포스에 자동으로 들어가지 않습니다. 누르면 0원으로 들어가고 주문서가 나옵니다.' : '토스 포스에는 받는 날 문 여는 시간에 자동으로 들어갑니다.' : '';
   const rv = o => { const v = o.review; return `<div class="rv"><p><span class="stars" role="img" aria-label="별점 ${v.stars}점">${stars(v.stars)}</span></p><p>${esc(v.text)}</p><p class="sub">${[v.coupon ? `${won(v.coupon.amount)} 쿠폰을 드린 후기` : '', v.open ? '소개해도 좋다고 하셨습니다' : '소개는 허락하지 않으셨습니다'].filter(Boolean).join('. ')}</p></div>`; };
   function reviews() {
     shownId = 'revs'; const l = [...orders.values()].filter(o => o.review).sort((a, b) => b.review.at - a.review.at), avg = l.reduce((a, o) => a + o.review.stars, 0) / l.length;

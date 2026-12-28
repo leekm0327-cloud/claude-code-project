@@ -34,21 +34,21 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
       try { await call('POST', `/order/orders/${encodeURIComponent(id)}/cancel?printOrderSheet=false`, { cancelledReason: '연결 확인' }); return { cleared: true }; } catch { return { cleared: false }; }
     },
     async send(o, now) {
-      const trial = isTrial(o), list = trial ? 0 : o.subtotal ?? o.total; // 체험 주문은 매출에 잡히지 않게 0원, 결제 기록 없이 넣습니다.
-      const net = trial ? 0 : o.payment.amount - o.payment.refunded, supplyAmount = Math.round(net / 1.1), taxAmount = net - supplyAmount;
+      const trial = isTrial(o), free = trial || o.payment.direct, list = free ? 0 : o.subtotal ?? o.total; // 체험 주문과 매장이 직접 결제받은 주문은 매출에 잡히거나 두 번 잡히지 않게 0원, 결제 기록 없이 넣습니다.
+      const net = free ? 0 : o.payment.amount - o.payment.refunded, supplyAmount = Math.round(net / 1.1), taxAmount = net - supplyAmount;
       const money = { taxAmount, supplyAmount, taxExemptAmount: 0, tipAmount: 0 };
       const body = {
         order: {
           orderKey: o.id, orderNumber: sheetTitle(o), openedAt: new Date(now).toISOString(),
-          memo: [trial && '체험 주문, 만들지 마세요', cups(o), o.way === 'delivery' && o.addr, o.receive, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
+          memo: [trial ? '체험 주문, 만들지 마세요' : free && '매장에서 직접 결제받음', cups(o), o.way === 'delivery' && o.addr, o.receive, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
           lineItems: [{ key: '', label: sheetHead(o), kind: 'head', price: 0, qty: 1 }, ...o.lines].map(l => ({
             diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
             item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료', plate: '단체주문 포장' }[l.kind] || '단체주문 디저트' } },
-            itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: trial ? 0 : l.price, isTaxFree: false, taxInclusive: true },
+            itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: free ? 0 : l.price, isTaxFree: false, taxInclusive: true },
           })),
           chargePrice: { listPrice: list, discountAmount: net - list, serviceChargeAmount: 0, totalAmount: net, ...money },
         },
-        payments: trial ? [] : [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: 'NHN KCP', transactionId: o.payment.key.slice(0, 128) } }],
+        payments: free ? [] : [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: 'NHN KCP', transactionId: o.payment.key.slice(0, 128) } }],
       };
       try { return (await call('POST', '/order/orders?printOrderSheet=true', body)).id; }
       catch (e) { // 답을 못 받았지만 이미 들어갔을 수 있으니, 다시 보내기 전에 찾아봅니다.
@@ -56,8 +56,8 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
       }
     },
     async cancel(o, now) {
-      // 체험 주문은 결제 기록 없이 넣어서, 결제를 찾으면 토스가 403으로 거절합니다.
-      const list = isTrial(o) ? [] : await call('GET', `/payment/payments/by-order-id?orderId=${encodeURIComponent(o.pos.id)}`);
+      // 체험 주문과 직접 결제받은 주문은 결제 기록 없이 넣어서, 결제를 찾으면 토스가 403으로 거절합니다.
+      const list = isTrial(o) || o.payment.direct ? [] : await call('GET', `/payment/payments/by-order-id?orderId=${encodeURIComponent(o.pos.id)}`);
       for (const p of list) if (!p.cancelledAt) await call('POST', `/payment/payments/${encodeURIComponent(p.id)}/cancel`, { cancelledAt: new Date(now).toISOString() });
       const cur = await byKey(o.id); if (cur.orderState !== 'CANCELLED') await call('POST', `/order/orders/${encodeURIComponent(o.pos.id)}/cancel?printOrderSheet=true`, { cancelledReason: '단체주문 취소' });
     },

@@ -1,6 +1,6 @@
 // 주문 한 건의 처음부터 끝까지. 서버와 체험판이 같은 코드를 씁니다.
 // store: get(id) byToken(t) save(o) all()   pay: refund(order, amount, reason) about(ref, key, amount)   emit(order, text): 바뀐 내용 알림
-import { RULES, phoneOk, bizOk, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf, lastMove } from './rules.js';
+import { RULES, phoneOk, bizOk, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf, lastMove, waysFor, byShop, payMax } from './rules.js';
 import { MENU, toLines, tidySettings } from './menu.js';
 
 export const STATUS = {
@@ -10,6 +10,8 @@ export const STATUS = {
 export const PROOFS = ['카드 영수증', '현금영수증', '세금계산서', '필요 없음'];
 // 현금영수증과 세금계산서는 계좌이체로 결제했을 때만 발행합니다. 카드로 결제하면 카드 영수증이 대신합니다.
 export const byHand = o => ['현금영수증', '세금계산서'].includes(o.proof) && !o.payment?.method?.startsWith('카드');
+// 결제창 한도를 넘어 매장이 직접 결제받을 때의 방법
+export const HAND_PAID = ['계좌 입금', '카드 (매장 결제)'];
 export const LIVE = ['paid', 'making', 'ready', 'out'];
 export const FAQ = {
   '배달되나요?': `12만원부터 매장에서 걸어서 10분 안은 배달비 없이 가져다드립니다. 더 먼 곳은 건물 이름을 남겨 주시면 확인해 드립니다.`,
@@ -55,6 +57,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     const r = [], [ps, pe] = peakOf(o.date), t = when(o);
     if (o.way === 'delivery') r.push('배달할 곳 확인');
     if (o.cups > RULES.reviewCups) r.push(`${RULES.reviewCups}잔이 넘는 주문`);
+    if (byShop(o.total)) r.push(`${won(payMax())}이 넘어 매장에서 직접 결제받기`);
     if (t >= at(o.date, ps) && t <= at(o.date, pe)) r.push('바쁜 시간');
     if (o.cups && o.cups + sameHour(o.date, o.time, o.id) > RULES.hourCups) r.push(`같은 시간 주문이 합해서 ${RULES.hourCups}잔 넘음`);
     return r;
@@ -64,7 +67,12 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const ring = (o, kind) => { if (notify?.shops) o.alert = { kind, at: now(), tries: 0, next: 0 }; };
   // 결제사나 문자 서비스의 답을 기다리는 사이에 오간 대화를 덮어쓰지 않도록 다시 읽습니다.
   const catchUp = o => { const n = store.get(o.id); for (const k of ['messages', 'seenGuest', 'seenShop', 'reply']) if (n?.[k] !== undefined) o[k] = n[k]; return o; };
-  const askPay = o => { o.status = 'pay'; plan(o, 'ok'); tell(o, `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}을 ${say(o.deadline)}까지 결제해 주세요.`); };
+  const askPay = o => { o.status = 'pay';
+    if (byShop(o.total)) { // 결제창으로 받을 수 없는 금액. 마감에 저절로 닫히지 않게 받기 한 시간 전까지 두고, 화면을 닫은 손님께는 매장의 답이 있다고 알립니다.
+      o.deadline = when(o) - HOUR; delete o.note; if (notify) o.reply = { n: o.messages.length + 1, at: now(), tries: 0, next: now() + MINUTE };
+      return tell(o, `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}은 화면에서 한 번에 결제하실 수 있는 금액을 넘어, 결제 방법을 매장에서 따로 알려 드리겠습니다.`);
+    }
+    plan(o, 'ok'); tell(o, `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}을 ${say(o.deadline)}까지 결제해 주세요.`); };
 
   // 지금 취소하면 돌려받는 금액
   function quote(o, t = now()) {
@@ -77,7 +85,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   // to: 돌려준 뒤 바뀔 상태. 결제사가 돌려주지 못하면 owed에 남겨 매장이 이어서 처리합니다.
   async function giveBack(o, amount, reason, to = null) {
     if (!o.payment || amount <= 0) return;
-    try { await pay.refund(o, amount, reason); catchUp(o); }
+    try { if (o.payment.direct) stop('매장에서 직접 받은 돈입니다. 손님께 직접 돌려드린 뒤 직접 환불함을 눌러 주세요.', 409); await pay.refund(o, amount, reason); catchUp(o); }
     catch (e) { catchUp(o); o.owed = { amount, reason, to, at: now(), error: e.message }; store.save(o); emit(o); throw e; }
     gaveBack(o, amount, reason);
   }
@@ -147,7 +155,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       const o = store.get(String(id ?? '').replace(/\s/g, '').toUpperCase()), d = v => String(v ?? '').replace(/\D/g, '');
       return o && o.phone && o.status !== 'inquiry' && d(o.phone) === d(phone) ? o : stop('주문 번호와 휴대전화 번호를 다시 확인해 주세요.', 404);
     },
-    toPay(token, method) { const o = mine(token); need(o, 'pay'); settled(o); if (method === 'CARD' && o.total > RULES.cardMax) stop(`카드로는 한 번에 ${won(RULES.cardMax)}까지 결제하실 수 있습니다. 계좌이체로 결제해 주세요.`); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
+    toPay(token, method) { const o = mine(token); need(o, 'pay'); settled(o); if (byShop(o.total)) stop(`${won(payMax())}이 넘는 주문은 매장에서 결제 방법을 따로 알려 드립니다. 채팅이나 전화로 문의해 주세요.`); if (method === 'CARD' && !waysFor(o.total).includes('CARD')) stop(`카드로는 한 번에 ${won(RULES.cardMax)}까지 결제하실 수 있습니다. 계좌이체로 결제해 주세요.`); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
     see(token) { const o = mine(token); if (o.seenGuest !== o.messages.length) { o.seenGuest = o.messages.length; store.save(o); emit(o); } return o; },
     quote: token => quote(mine(token)),
     coupon: code => { const { c } = coupon(code); return { code: c.code, amount: c.amount, min: c.min, until: c.until }; },
@@ -208,7 +216,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); for (const k in SENDS) if (SENDS[k].due(o)) syncSend(o.id, k).catch(() => {}); else if (unseen(o[k])) syncSeen(o.id, k).catch(() => {}); return o; };
   const confirmPayment = (...x) => settle(...x).then(kick);
   // ref: 결제창을 열 때마다 새로 붙인 번호. 승인을 요청하기 전에 hold를 남겨, 답을 못 받거나 서버가 꺼져도 두 번 결제되지 않게 합니다.
-  const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
+  const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, ...(p.direct && { direct: true }), at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
   const settle = (id, amount, ref, approve) => lock(find(id).id, async () => {
     const o = find(id);
     if (o.payment?.ref === ref) return o;
@@ -245,6 +253,10 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
         if (w.to) o.status = w.to; else if (o.payment.refunded === o.payment.amount && o.status !== 'done') o.status = 'cancelled';
         plan(o, 'refund', w.reason, w.amount);
         tell(o, `${won(w.amount)}을 환불했습니다.${w.to === 'cancelled' ? ' 주문은 취소되었습니다.' : ''}`);
+      } else if (action === 'paidself') { // 결제창 한도를 넘는 주문. 매장이 돈을 받은 뒤 적습니다.
+        need(o, 'pay'); if (!byShop(o.total)) stop('이 주문은 손님이 화면에서 결제하실 수 있습니다.', 409);
+        if (!HAND_PAID.includes(arg.method)) stop('받으신 방법을 골라 주세요.');
+        return record(o, `${pay.trial ? 'demo' : 'direct'}-${o.id}`, { method: arg.method, direct: true });
       } else if (action === 'ack') { if (!o.gone) stop('확인할 취소가 없습니다.', 409); delete o.gone; store.save(o); emit(o);
       } else if (action === 'approve') {
         need(o, 'review');
