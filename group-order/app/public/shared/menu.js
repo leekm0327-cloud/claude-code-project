@@ -13,9 +13,8 @@ export const MENU = [
   { id: 'bas', name: '바질 레몬 에이드', price: 6000, kind: 'drink', group: '커피가 아닌 음료', temps: ['ice'], bean: false },
   { id: 'mat', name: '말차 라떼', price: 6000, kind: 'drink', group: '커피가 아닌 음료', bean: false },
   { id: 'cho', name: '드링킹 초콜릿', price: 6000, kind: 'drink', group: '커피가 아닌 음료', bean: false },
-  { id: 'her', name: '쿨 허벌 티', price: 6000, kind: 'drink', group: '차', bean: false },
-  { id: 'nyb', name: '뉴욕 브렉퍼스트', price: 6000, kind: 'drink', group: '차', bean: false },
-  { id: 'wht', name: '화이트 템플', price: 6000, kind: 'drink', group: '차', bean: false },
+  { id: 'som', name: '솜', price: 6000, kind: 'drink', group: '차', bean: false, note: '호지차 블렌드' },
+  { id: 'mos', name: '모시', price: 6000, kind: 'drink', group: '차', bean: false, note: '캐모마일 블렌드' },
   { id: 'fpl', name: '플레인 휘낭시에', price: 3200, kind: 'dessert', photo: true },
   { id: 'fsc', name: '솔티 카라멜 휘낭시에', price: 3600, kind: 'dessert' }, // 사진을 찍으면 img/fsc.webp 로 넣고 photo: true
   { id: 'fal', name: '로스티드 아몬드 휘낭시에', price: 3800, kind: 'dessert', photo: true },
@@ -47,7 +46,7 @@ export const BEANS = [
 ];
 // 매장 화면의 설정에서 바꾸는 값. receive(받는 모습)는 포장과 배달 방법을 정한 뒤 채웁니다.
 export const DEFAULTS = {
-  beans: { cotton: { on: true, extra: 0 }, silk: { on: true, extra: 0 }, decaf: { on: true, extra: 0 } },
+  beans: { cotton: { on: true, extra: 0 }, silk: { on: true, extra: 0 }, decaf: { on: true, extra: 500 } },
   requests: ['컵마다 메뉴 이름을 적어 주세요', '시럽을 따로 챙겨 주세요', '얼음을 적게 넣어 주세요', '빨대를 넉넉히 넣어 주세요', '냅킨을 넉넉히 넣어 주세요', '도착하기 10분 전에 전화해 주세요'],
   receive: [],
   closed: [],  // 임시 휴무일. 이 날짜에는 주문을 받지 않습니다.
