@@ -124,3 +124,8 @@ test('서버를 다시 켜도 매장 로그인이 남고, 비밀번호를 바꾸
 test('매장 화면은 새 주문이 없어도 바로 연결된다', async () => { const x = await boot(); try {
   const cookie = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0], stop = new AbortController(), r = await fetch(`${x.base}/api/shop/live`, { headers: { cookie }, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(3000)]) }); a.equal(r.status, 200); stop.abort();
 } finally { await x.end(); } });
+test('카드 한도를 넘으면 KCP에 카드 결제를 요청하지 않는다', async () => { const x = await boot(); try {
+  const o = (await x.f('/api/orders', { body: { ...order, date: '2027-01-15', qty: { 'ame-ice-cotton': 201 } } })).j; await x.app.core.shop.act(o.id, 'approve');
+  const pay = method => x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method } }), n = x.calls.length;
+  const r = await pay('CARD'); a.ok(r.s >= 400 && r.s < 500); a.match(r.j.error, /1,000,000원까지/); a.equal(x.calls.length, n);
+  a.equal((await pay('TRANSFER')).s, 200); a.equal(x.calls.at(-1).b.pay_method, 'BANK'); } finally { await x.end(); } });

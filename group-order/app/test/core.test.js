@@ -113,3 +113,12 @@ test('품절된 메뉴가 담긴 주문은 말없이 빼지 않고 알린다', (
 });
 test('휴무일을 넣어도 이미 받은 주문은 그대로 진행된다', async () => { let closed = []; const s = setup(undefined, { settings: () => tidySettings({ closed }) }), o = await s.ok(); closed = [WED]; a.equal((await s.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' }))).status, 'paid'); });
 test('메뉴를 모두 품절로 두거나 이상한 휴무일은 저장하지 않는다', () => { const d = structuredClone(DEFAULTS); a.match(settingsProblem({ ...d, soldOut: MENU.map(m => m.id) }), /모두 품절/); a.match(settingsProblem({ ...d, closed: ['2027-02-30'] }), /휴무일/); a.equal(settingsProblem({ ...d, closed: [WED], soldOut: ['ame'] }), ''); a.deepEqual(tidySettings({}).closed, []); });
+
+test('카드 한도를 넘는 주문은 계좌이체로만 결제한다', async () => {
+  const { core, ok } = setup(), many = n => ({ date: '2027-01-15', qty: { 'ame-ice-cotton': n } }), edge = RULES.cardMax / 5000;
+  const at0 = await ok(many(edge)); a.equal(at0.total, RULES.cardMax); a.equal(core.guest.toPay(at0.token, 'CARD').id, at0.id);
+  const over = await ok(many(edge + 1)); a.throws(() => core.guest.toPay(over.token, 'CARD'), /1,000,000원까지.*계좌이체/); a.equal(core.guest.toPay(over.token, 'TRANSFER').id, over.id); });
+test('매장도 결제한 날부터 3개월을 넘겨 시간을 바꿀 수 없다', async () => {
+  const { core, env, ok, paid } = setup(), move = (o, date) => core.shop.act(o.id, 'time', { date, time: '15:00' });
+  const o = await ok(); await rej(() => move(o, '2027-04-13'), /4월 12일\(월\)까지/); a.equal((await move(o, '2027-04-12')).date, '2027-04-12');
+  const p = await paid(); env.t += 86400000 * 0.2; a.equal((await move(p, '2027-04-10')).date, '2027-04-10'); env.t = at('2027-02-20', '08:00'); await rej(() => move(p, '2027-04-13'), /까지의 날짜/); a.equal((await move(p, '2027-04-12')).date, '2027-04-12'); });
