@@ -19,12 +19,12 @@ CARDS=[  # 이름, 앞면, 앞면 색(바탕, 글자), 뒷면 색(바탕, 글자
     ('D',f'{tart("blue")}<h1>Delivery<br><em>&amp; Pick up</em></h1><p class="line">{LINE2}</p>',('#F5F2EA','#1C3CBE'),('#1C3CBE','#F5F2EA')),
 ]
 CSS=f'''@font-face{{font-family:P;src:url(file://{R}/app/public/font/pretendard.woff2);font-weight:45 920}}
-*{{box-sizing:border-box;margin:0}}@page{{size:92mm 52mm;margin:0}}body{{width:92mm;height:52mm;position:relative;overflow:hidden;font:400 2.5mm/1.65 P;word-break:keep-all;-webkit-print-color-adjust:exact}}body>*{{position:absolute;display:block}}
+*{{box-sizing:border-box;margin:0}}@page{{size:92mm 52mm;margin:0}}body{{width:92.4mm;height:52.4mm;position:relative;overflow:hidden;font:400 2.5mm/1.65 P;word-break:keep-all;-webkit-print-color-adjust:exact}}body>*{{position:absolute;display:block}}
 h1{{font:400 18mm/.86 'Bodoni Moda';letter-spacing:-.05em;white-space:nowrap}}h1 em{{font-style:italic}}.line,.shop{{white-space:nowrap}}
 .A .frame{{inset:4.5mm;border:.2mm solid}}.A h1{{left:9.5mm;top:8.6mm;font-size:15.4mm;line-height:.88}}.A h1 em{{margin-left:1.5mm}}.A .line{{left:10.3mm;bottom:8.2mm;font:400 2.5mm/1.2 'Bodoni Moda'}}
 .B h1{{left:5.2mm;top:5mm;font:800 15.6mm/.86 'Inter Tight';letter-spacing:-.06em}}.B .tart{{width:58mm;left:43mm;top:3mm}}.B .line,.B .shop{{font:600 2.5mm/1.3 'Inter Tight';bottom:5.8mm;left:6mm}}.B .line{{left:32mm}}
 .C .tear{{left:62mm;top:0;height:52mm;border-left:.3mm dashed}}.C h1{{left:5.6mm;bottom:6.6mm;font-size:12.6mm;line-height:.9}}.C .shop{{left:6mm;top:5.6mm;font:400 2.7mm/1.3 'Bodoni Moda'}}.C .tart{{width:22mm;left:65.6mm;top:15mm}}
-.D h1{{left:5.4mm;top:4.6mm;font-size:16mm;-webkit-text-stroke:1.5mm #F5F2EA;paint-order:stroke fill}}.D .tart{{width:54mm;left:55mm;top:17mm}}.D .line{{left:6mm;bottom:6mm;font:400 2.6mm/1.3 'Bodoni Moda'}}
+.D h1{{left:5.4mm;top:4.6mm;font-size:16mm;-webkit-text-stroke:1.5mm #F5F2EA;paint-order:stroke fill}}.D .tart{{width:58mm;left:58.5mm;top:14mm}}.D .line{{left:6mm;bottom:6mm;font:400 2.6mm/1.3 'Bodoni Moda'}}
 h2{{left:9mm;top:8.6mm;font-size:3.5mm;font-weight:500;line-height:1.5;letter-spacing:-.03em}}.qr{{right:9mm;bottom:8.5mm}}.to{{left:9mm;bottom:7.6mm}}.to b{{font-weight:600}}.logo{{right:9mm;top:9mm}}.D .qr{{color:#1C3CBE;background:#F5F2EA;padding:1.6mm;width:19mm!important;height:19mm!important;right:8mm;bottom:7.5mm}}'''
 FONT='https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,wght@0,400;1,400&family=Inter+Tight:wght@600;800&display=swap'
 for name,front,fc,bc in CARDS:
