@@ -56,7 +56,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const send = (res, data) => res.write(`data: ${JSON.stringify(data)}\n\n`);
   const core = createCore({
     store, now, pos, notify, settings: () => settings,
-    pay: kcp || { trial: demo, refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
+    pay: kcp || { trial: demo, off: !demo, refund: async () => { if (!demo) throw new Stop('결제가 연결되어 있지 않습니다.', 503); } },
     emit: o => { for (const r of guests.get(o.token) || []) send(r, core.forGuest(o)); for (const r of shops) send(r, o); },
     newId: () => { for (;;) { const id = `KN${dateOf(now()).slice(2).replaceAll('-', '')}-${randomBytes(3).toString('hex').toUpperCase()}`; if (!store.get(id)) return id; } },
     newToken: () => randomBytes(24).toString('base64url'), newCode: () => couponCode(randomBytes(8)),
@@ -97,7 +97,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     if (req.method === 'POST') { // 다른 사이트에서 대신 보내는 요청 막기
       const from = req.headers.origin; if (from && from !== (origin || `http://${req.headers.host}`)) throw new Stop('허용하지 않는 요청입니다.', 403);
     }
-    if (route === 'GET config') return json(res, { pay: kcp ? kcp.test ? 'test' : 'live' : '', demo, now: now(), settings, pos: !!pos, notify: !!notify?.kinds.includes('ok') });
+    if (route === 'GET config') return json(res, { pay: kcp ? kcp.test ? 'test' : 'live' : '', demo, now: now(), settings: isShop(req) ? settings : { ...settings, payInfo: undefined }, pos: !!pos, notify: !!notify?.kinds.includes('ok') });
     if (route === 'POST orders') { limit('o' + ip, 20, 600000); return json(res, core.forGuest(core.guest.order(await body(req)))); }
     if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
     if (route === 'POST find') { limit('f' + ip, 10, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.find(x.id, x.phone))); }
@@ -184,6 +184,6 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000, app = createApp();
   if (app.ready) console.log(`${app.ready} 체험용이라 아직 쓰지 않습니다.`);
-  app.server.listen(port, () => console.log(`http://localhost:${port} (매장 화면은 /shop)${process.env.DEMO === '1' ? ', 체험용이라 실제 결제는 없습니다' : process.env.KCP_SITE_CODE ? '' : ', 결제 키가 없어 결제는 막혀 있습니다'}`));
+  app.server.listen(port, () => console.log(`http://localhost:${port} (매장 화면은 /shop)${process.env.DEMO === '1' ? ', 체험용이라 실제 결제는 없습니다' : process.env.KCP_SITE_CODE ? '' : ', 결제 키가 없어 매장이 직접 결제받습니다'}`));
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => app.close().then(() => process.exit(0)));
 }

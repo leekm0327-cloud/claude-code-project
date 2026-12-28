@@ -69,6 +69,7 @@ export function settingsProblem(x = {}) {
   const list = v => (Array.isArray(v) ? v : []).map(s => String(s).trim()).filter(Boolean);
   if (list(x.requests).length > 12 || list(x.requests).some(s => s.length > 40)) return '미리 저장해 둔 요청은 12개, 한 줄에 40자까지입니다.';
   if (list(x.receive).length > 4 || list(x.receive).some(s => s.length > 60)) return '받으실 모습은 4개, 한 줄에 60자까지입니다.';
+  if (String(x.payInfo ?? '').trim().length > 300) return '결제 안내는 300자까지 적으실 수 있습니다.';
   if (!between(w.amount, 100, 100000)) return '쿠폰 금액은 100원부터 100,000원까지 숫자로 적어 주세요.';
   if (!between(w.min, w.amount + 1000, 10000000)) return '쿠폰을 쓸 수 있는 금액은 쿠폰보다 1,000원 이상 크게 적어 주세요.';
   if (!between(w.days, 1, 365)) return '쿠폰을 쓸 수 있는 날수는 1일부터 365일까지입니다.';
@@ -80,7 +81,7 @@ export function tidySettings(x = {}) {
   const int = (v, lo, hi, d) => { const n = Math.floor(Number(v)); return n >= lo && n <= hi ? n : d; }, w = x.review ?? DEFAULTS.review, dw = DEFAULTS.review, amount = int(w.amount, 100, 100000, dw.amount);
   const review = { on: !!w.on, amount, min: Math.max(int(w.min, 0, 10000000, dw.min), amount + 1000), days: int(w.days, 1, 365, dw.days) };
   const closed = [...new Set(Array.isArray(x.closed) ? x.closed : [])].filter(isDay).sort().slice(0, 100), soldOut = MENU.map(m => m.id).filter(id => Array.isArray(x.soldOut) && x.soldOut.includes(id));
-  return { beans, review, closed, soldOut: soldOut.length < MENU.length ? soldOut : [], requests: words(x.requests ?? DEFAULTS.requests, 12, 40), receive: words(x.receive ?? DEFAULTS.receive, 4, 60) };
+  return { beans, review, closed, soldOut: soldOut.length < MENU.length ? soldOut : [], requests: words(x.requests ?? DEFAULTS.requests, 12, 40), receive: words(x.receive ?? DEFAULTS.receive, 4, 60), payInfo: String(x.payInfo ?? '').replaceAll('\r', '').trim().slice(0, 300) };
 }
 // 고를 수 있는 항목 하나하나. 음료는 온도와 원두로 나뉩니다.
 export const itemsOf = set => MENU.filter(m => !set.soldOut?.includes(m.id)).flatMap(m => {
