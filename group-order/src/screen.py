@@ -1,9 +1,16 @@
 # 4단 병풍 소개서(한 면 100x210mm, 펼치면 400x210mm, 사방 재단 여백 3mm). python3 src/screen.py && node src/screen.js
-# 안쪽은 왼쪽부터 1~4면이 한 장면으로 이어지고, 바깥쪽은 왼쪽부터 뒤표지, 음료, 디저트, 앞표지입니다.
-import json,re,subprocess
+# 안쪽은 왼쪽부터 1~4면이 한 장면으로 이어지고, 바깥쪽은 왼쪽부터 뒤표지, 1인 세트 두 면, 앞표지입니다.
+# 색은 PAL에 있는 안마다 하나씩 build/screen/<이름>/에 만듭니다. 이름을 붙이면 그 안만 만듭니다: python3 src/screen.py green
+import json,re,subprocess,sys
 import card as c
 from card import P,G,LG,K,S,INK,TONE,R,np,random,Image,rotate,Polygon,shp,curve,ell,iced,hot,tart,fin,latte,plate,ptart,pfin,city,cloud,halo,arm
 B=R+'/build/screen/'; c.os.makedirs(B,exist_ok=True)
+PAL={'green':('#1F3329','#EEEADD','#B9C2A4','#D6AC6C'),'navy':('#1B2A41','#D5DDE1','#9DB0BE','#D9AF74'),'wine':('#54182A','#EFE1D6','#D3A99A','#D8A562'),'clay':('#3A1D12','#D9A98A','#BF8262','#EBC79B'),'kraft':(INK,K,TONE,TONE)} # 선, 바탕, 중간색, 구운 디저트
+FOOD='#C3AF7E' # 디저트에만 쓰는 자리 표시 색. 옷이나 화면 색이 바뀌어도 디저트는 구운 색으로 둡니다.
+def baked(f): return lambda *a,**k:f(*a,**k).replace(TONE,FOOD)
+for _n in('fin','tart','pfin'): setattr(c,_n,baked(getattr(c,_n)))
+fin,tart,pfin=c.fin,c.tart,c.pfin
+USE=sys.argv[1:] or list(PAL)
 U=2.08 # 1mm에 그림 단위 2.08. 카드 한 장의 그림 폭(208)이 한 면이 됩니다.
 won=lambda n:f'{n:,}원'
 # 메뉴와 가격은 주문 사이트의 목록을 그대로 읽습니다.
@@ -19,41 +26,10 @@ def paper(): # 카드와 같은 크라프트지 결을 펼친 크기로 잇기
     W=Image.new('RGB',(4796,2551))
     for x in range(0,W.width,F.width):
         for y in range(0,W.height,F.height): W.paste(F,(x,y))
-    W.save(B+'kraft.jpg',quality=82,dpi=(300,300))
+    t=np.asarray(W.convert('L').resize((2398,1276))).astype('f4'); t=(t-t.mean())[...,None] # 종이 결만 남겨 바탕색마다 입히기
+    for n in USE:
+        c.os.makedirs(B+n,exist_ok=True); k=PAL[n][1]; Image.fromarray(np.clip(np.array([int(k[i:i+2],16) for i in(1,3,5)])+t*(1 if n=='kraft' else .7),0,255).astype('u1')).save(B+n+'/paper.jpg',quality=88,dpi=(150,150))
 paper()
-
-# ---------- 디저트 아홉 가지(윗모습)
-def fin2(x,y,w,h,kind,rot=0):
-    if kind in('plain','nut'): return fin(x,y,w,h,rot,kind)
-    rnd=random.Random(7); o=shp(c.finshape(w,h),.8,TONE); put=[]
-    if kind=='salt': # 가운데가 갈라진 캐러멜 색 윗면에 소금 알갱이
-        o+=curve([(-.04*w,-.32*h),(.07*w,-.16*h),(-.05*w,0),(.06*w,.16*h),(-.02*w,.32*h)],.8)+curve([(.07*w,-.16*h),(.17*w,-.08*h)],.45)+curve([(-.05*w,0),(-.16*w,.08*h)],.45)
-        n,rr=26,(.5,.8)
-    else: n,rr=(46,(1.1,1.9)) if kind=='almond' else (120,(.7,1.5))
-    for _ in range(3000):
-        r=rnd.uniform(*rr); a,b=rnd.uniform(-w/2+r+.8,w/2-r-.8),rnd.uniform(-h/2+r+.8,h/2-r-.8)
-        if len(put)>=n: break
-        if any((a-p)**2+(b-q)**2<(r+e+.12)**2*(.8 if kind!='salt' else 5) for p,q,e in put): continue
-        put.append((a,b,r)); t=rnd.uniform(0,360)
-        if kind=='salt': o+=f'<rect x="{a-r/2:.2f}" y="{b-r/2:.2f}" width="{r*1.3:.2f}" height="{r*1.3:.2f}" transform="rotate({t:.0f} {a:.2f} {b:.2f})" fill="{K}" stroke-width=".25"/>'
-        elif kind=='almond': o+=f'<g transform="translate({a:.2f} {b:.2f}) rotate({t:.0f}) scale({r:.2f})"><path d="M-1.25 0C-.7 -.85 .5 -.8 1.15 0C.5 .8 -.7 .85 -1.25 0Z" fill="{K if rnd.random()<.72 else S}" stroke-width=".22"/><path d="M-.6 0H.55" stroke-width=".12"/></g>'
-        else:
-            g=c.blob([(a+r*rnd.uniform(.75,1.15)*np.cos(z),b+r*rnd.uniform(.75,1.15)*np.sin(z)) for z in np.linspace(0,6.28,7)[:-1]],5); o+=shp(g,.35,K if rnd.random()<.75 else S)
-    return G(x,y,1,f'<g transform="rotate({rot})">{o}</g>')
-def tart2(x,y,r,kind):
-    if kind not in('choc','beef'): return tart(x,y,r,kind)
-    rnd=random.Random(3); o=tart(x,y,r,'none')
-    if kind=='choc': # 코코아 가루
-        o+=''.join(f'<circle cx="{x+r*.64*q*np.cos(t):.2f}" cy="{y+r*.64*q*np.sin(t):.2f}" r="{rnd.uniform(.12,.3)*r/20:.2f}" fill="{K}" stroke="none"/>' for q,t in((rnd.random()**.5,rnd.uniform(0,6.3)) for _ in range(150)))+curve([(x-r*.05,y-r*.2),(x+r*.06,y-r*.02),(x-r*.02,y+r*.16)],.45,K)
-    else:
-        o+=f'<g transform="translate({x} {y}) scale({r})">{P(c.ripple(.67,10,.05,.5),.01,K,"none")}</g>'; put=[]
-        for _ in range(2500):
-            q=rnd.uniform(1.7,3)*r/20; d,t=r*.54*rnd.random()**.5,rnd.uniform(0,6.3); a,b=x+d*np.cos(t),y+d*np.sin(t)
-            if any((a-p)**2+(b-w)**2<(q+e)**2*.5 for p,w,e in put): continue
-            put.append((a,b,q)); g=c.blob([(a+q*rnd.uniform(.7,1.15)*np.cos(z),b+q*rnd.uniform(.7,1.15)*np.sin(z)) for z in np.linspace(0,6.28,7)[:-1]],5); o+=shp(g,.3,S,K)
-        for _ in range(16): # 허브
-            d,t,e=r*.46*rnd.random()**.5,rnd.uniform(0,6.3),rnd.uniform(0,6.3); a,b=x+d*np.cos(t),y+d*np.sin(t); o+=P(f'M{a:.2f} {b:.2f}l{.085*r*np.cos(e):.2f} {.085*r*np.sin(e):.2f}',.0225*r,s=K)
-    return o
 
 # ---------- 안쪽 네 면: 회의실, 손님을 맞는 라운지, 건물만 한 휴대폰, 결제 화면과 증빙을 한 바닥 선 위에 세운 그림. 1m는 43, 바닥은 FL
 FL=206
@@ -73,7 +49,7 @@ def lounge(): # 손님을 맞는 자리: 마주 보는 의자와 낮은 테이�
         o+=f'<g transform="translate({x} {FL}) scale({s} 1)">'+P('M7 -10L4 0M37 -10L40 0',.9)+P('M2 -46Q1 -49 4 -49H8Q11 -49 11.6 -46L15 -22H40Q43 -22 43 -19V-13Q43 -10 40 -10H9Q6 -10 5.6 -13Z',.6,S)+P('M13 -31H36Q38 -31 38 -29V-22',1.1)+'</g>'
     t=FL-21; o+=BX(286,t,54,2.4,.6,S)+P(f'M294 {t+2}L290 {FL}M332 {t+2}L336 {FL}',.9)
     cup=lambda u:G(u,t-9.4,1,fit(hot(0,0,8.2,9.4),1,.5,.28)); o+=cup(292)+cup(334)
-    o+=P(f'M299 {t}l-1.6 -1.5h31.2l-1.6 1.5Z',.4,K)+''.join(P(f'M{301+9*a} {t-5.6}h7.6l-1.2 4h-5.2Z',.4,TONE)+P(f'M{301+9*a} {t-5.6}q3.8 -2.8 7.6 0',.4,S if a==1 else K) for a in range(3))
+    o+=P(f'M299 {t}l-1.6 -1.5h31.2l-1.6 1.5Z',.4,K)+''.join(P(f'M{301+9*a} {t-5.6}h7.6l-1.2 4h-5.2Z',.4,FOOD)+P(f'M{301+9*a} {t-5.6}q3.8 -2.8 7.6 0',.4,S if a==1 else K) for a in range(3))
     return o
 def room(): # 회의실: 큰 창과 긴 테이블
     o=shell(634,188,8,9)
@@ -83,7 +59,7 @@ def room(): # 회의실: 큰 창과 긴 테이블
     o+=BX(646,174,164,2.6,.6,S)+P('M660 177L655 206M796 177L801 206',.9)+BX(660,177,136,3.4,.35); t=174
     cup=lambda u:G(u,t-9.4,1,fit(hot(0,0,8.2,9.4),1,.5,.28)); ice=lambda u:G(u,t-13,1,fit(iced(0,0,7.6,13,'black'),1,.5,.28))
     o+=cup(654)+ice(667)+cup(706)+ice(741)+cup(763)+ice(776)+cup(791)
-    for u in(682,717): o+=P(f'M{u} {t}l-1.4 -1.4h19.6l-1.4 1.4Z',.4,K)+(''.join(BX(u+.6+5.4*a,t-4.6,4.8,3.2,.35,TONE) for a in range(3)) if u==682 else ''.join(P(f'M{u+.4+5.5*a:.1f} {t-4.8}h5l-.8 3.4h-3.4Z',.35,TONE) for a in range(3)))
+    for u in(682,717): o+=P(f'M{u} {t}l-1.4 -1.4h19.6l-1.4 1.4Z',.4,K)+(''.join(BX(u+.6+5.4*a,t-4.6,4.8,3.2,.35,FOOD) for a in range(3)) if u==682 else ''.join(P(f'M{u+.4+5.5*a:.1f} {t-4.8}h5l-.8 3.4h-3.4Z',.35,FOOD) for a in range(3)))
     return o
 def van(x): # 실제 비율에 가까운 배달 밴(길이 4.1m, 높이 1.95m)
     y=FL; body=f'M{x+3} {y-12}V{y-74}Q{x+3} {y-82} {x+11} {y-82.6}L{x+116} {y-84}Q{x+128} {y-84} {x+136} {y-76}L{x+152} {y-53}L{x+171} {y-46}Q{x+178} {y-43} {x+178} {y-34}V{y-12}Q{x+178} {y-10} {x+175} {y-10}H{x+5}Q{x+3} {y-10} {x+3} {y-12}Z'
@@ -127,37 +103,23 @@ r=M['RULES']
 # 글에 적은 숫자가 사이트의 규정과 달라지면 여기서 멈춥니다.
 assert (r['bigCups'],r['leadHours'],r['bigDeadline'],r['dessertDeadline'],r['earlyDeadline'],r['deliveryMin'],r['freeCancelHours'],r['freeCancelDessert'],r['cardMax'],r['transferMax'])==(50,3,'15:00','12:00','17:00',120000,2,'15:00',1000000,2000000)
 assert r['hours']=={'weekday':['07:00','20:00'],'holiday':['09:00','20:00'],'sunday':['09:00','18:00']} and SETP*14<120000<=SETP*15
-nd=sum(x['kind']=='drink' for x in M['MENU']); ns=len(M['MENU'])-nd
-IN=[T('FOR MEETINGS','회의가 더 맛있어지는 스페셜티 커피','인원수만 정하시면 음료 한 잔과 디저트 하나를 한 분씩 드실 수 있게 준비합니다. 회의가 시작되는 시간에 맞춰 받으실 수 있고, 세미나와 교육, 행사 자리에도 잘 맞습니다.')+rows([(f'1인 세트 {n}명',won(SETP*n)) for n in(10,20,30,50)])+'<p class="note">아메리카노와 플레인 휘낭시에로 고르셨을 때의 금액입니다.</p>',
- T('FOR GUESTS','손님께 내기 좋은 크래프트 디저트','호주식 커피문화에서 출발한 스페셜티 커피에, 매장에서 매일 직접 굽는 휘낭시에와 타르트를 함께 냅니다. 손님 취향에 맞춰 섞어 고르실 수 있습니다.')+rows([('커피','원두 세 가지, 디카페인 포함'),('커피를 안 드시는 분','에이드, 말차, 초콜릿, 차'),('디저트','휘낭시에 4종, 타르트 5종'),('1인 포장',f'한 분에 {M["PLATE"]["price"]}원')]),
+nd=sum(x['kind']=='drink' for x in M['MENU'])
+IN=[T('FOR MEETINGS','회의가 더 맛있어지는 스페셜티 커피','인원수만 정하시면 음료 한 잔과 디저트 하나를 한 분씩 드실 수 있게 준비합니다. 회의가 시작되는 시간에 맞춰 받으실 수 있고, 세미나와 교육, 행사 자리에도 잘 맞습니다.')+rows([('1인 세트',f'한 분 {won(SETP)}부터'),('구성','음료 한 잔과 디저트 하나'),('20명이면',f'{won(SETP*20)}부터'),('15명부터','배달비 없이 배달')]),
+ T('FOR GUESTS','손님께 내기 좋은 크래프트 디저트','호주식 커피문화에서 출발한 스페셜티 커피에, 매장에서 매일 직접 굽는 휘낭시에와 타르트를 함께 냅니다. 손님 취향에 맞춰 섞어 고르실 수 있습니다.')+rows([('커피','원두 세 가지, 디카페인 포함'),('커피를 안 드시는 분','에이드, 말차, 초콜릿, 차'),('디저트','매일 직접 굽는 휘낭시에와 타르트'),('1인 포장',f'한 분에 {M["PLATE"]["price"]}원')]),
  T('ORDER BY PHONE','휴대폰에서 고르면 주문 끝','앱 설치와 회원가입이 필요 없습니다. QR을 찍고 화면을 따라 네 가지만 고르시면, 매장에서 확인하고 확정해 드립니다.')+rows([('1. 받는 방법','PICK UP 또는 DELIVERY'),('2. 메뉴','1인 세트 또는 하나씩'),('3. 날짜와 시간','10분 단위로 선택'),('4. 받는 분','성함과 연락처')]),
  T('EASY PAYMENT','결제도 증빙도 인터넷으로','주문이 확정되면 휴대폰에서 바로 결제하십니다. 회사 비용 처리에 필요한 증빙은 주문하실 때 함께 고르시면 되고, 세금계산서는 이메일로 보내 드립니다.')+rows([('카드','카드 영수증'),('계좌이체','현금영수증, 세금계산서'),('100만원이 넘으면','계좌이체'),('200만원이 넘으면','매장에서 따로 안내')])]
-assert r['slotMin']==10 and [sum(x['id'][0]==t for x in M['MENU'] if x['kind']=='dessert') for t in 'ft']==[4,5]
+assert r['slotMin']==10
 
 # ---------- 바깥 네 면
 CV=[(-6,20,72,'win'),(16,18,104,'line'),(36,22,82,'grid'),(60,18,124,'slant'),(80,16,76,'win'),(97,19,96,'fin'),(118,28,142,'step'),(148,20,118,'grid'),(170,20,88,'line'),(192,22,108,'win')]
 BV=[(-8,20,44,'win'),(14,16,62,'line'),(32,22,50,'grid'),(56,17,74,'slant'),(75,16,46,'win'),(93,19,60,'fin'),(114,24,82,'step'),(140,18,66,'grid'),(160,19,52,'line'),(181,22,62,'win')]
 def cover(): return cloud(14,118,30)+cloud(164,104,26)+city(250,CV)+P('M-4 250H214',.4)+G(104-104*.5,262-256*.5,.5,fit(c.me_back(),.5))+P('M-4 262H214',.9)+L('M-4 264.4H214',.25)
-tp=lambda x:'<i>'+('HOT' if 'hot' in x.get('temps',['hot','ice']) else '')+'</i><i>'+('ICE' if 'ice' in x.get('temps',['hot','ice']) else '')+'</i>'
-def drinks():
-    o=''
-    for g,t in(('커피','COFFEE'),('시그니처','SIGNATURE'),('커피가 아닌 음료','NON COFFEE'),('차','TEA')):
-        o+=f'<h3>{t}</h3><ul>'+''.join(f'<li><span>{x["name"]}{"<small>"+x["note"]+"</small>" if x.get("note") else ""}</span>{tp(x)}<b>{x["price"]:,}</b></li>' for x in M['MENU'] if x.get('group')==g)+'</ul>'
-    e=M['DEFAULTS']['beans']['decaf']['extra']
-    return o+'<h3>BEANS</h3><ul class="bean">'+''.join(f'<li><span>{b["name"]}</span><em>{b.get("taste") or f"{e}원 추가"}</em></li>' for b in M['BEANS'])+'</ul>'
-DS=[('fpl','plain'),('fsc','salt'),('fal','almond'),('fac','crumble'),('teg','egg'),('tcn','corn'),('tch','choc'),('tpc','pecan'),('tbf','beef')]
-# 디저트 설명은 메뉴 이름과 제품 사진을 보고 적은 말입니다.
-SAY=dict(fpl='버터 향이 나는 기본 휘낭시에',fsc='짭짤한 카라멜을 더한 휘낭시에',fal='구운 아몬드를 올린 휘낭시에',fac='사과와 시나몬에 크럼블을 올린 휘낭시에',teg='윗면을 진하게 구운 에그 타르트',tcn='구운 옥수수를 올린 타르트',tch='초콜릿을 채운 타르트',tpc='피칸을 통째로 올린 타르트',tbf='소고기를 올려 짭짤하게 즐기는 타르트')
-def dessert():
-    o=''
-    for t,w in(('f','FINANCIER'),('t','TART')):
-        o+=f'<h3>{w}</h3><ul>'
-        for i,k in DS:
-            if i[0]!=t: continue
-            g=fin2(22,14,20,40,k,90) if t=='f' else G(22,22,1.85,tart2(0,0,11,k)); vb='44 28' if t=='f' else '44 44'
-            o+=f'<li><svg viewBox="0 0 {vb}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">{g if t=="t" else fit(g,1,.8,.2)}</svg><span>{m[i]["name"]}<small>{SAY[i]}</small></span><b>{m[i]["price"]:,}</b></li>'
-        o+='</ul>'
-    return o
+won2=lambda n:f'{n:,}'
+EGG=m['ame']['price']+m['teg']['price']; TWO=SETP+m['fpl']['price']
+assert min(x['price'] for x in M['MENU'] if x['kind']=='drink')==m['ame']['price']
+def pair(): # 1인 세트 하나: 컵 하나와 디저트 하나를 크게
+    y=322; o=hot(21,y-130,102,130)+plate(153,y-11,47,.22)+pfin(153,y-22,35,72,'plain',78,.5,11)
+    return o+P(f'M-8 {y}H216',1.4,s=K)
 art=lambda b,vb,st:f'<svg class="a" style="{st}" viewBox="{vb}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">{b}</svg>'
 def outside():
     mx=[list(z) for z in c.segno.make('https://order.knitcoffee.co.kr/?from=intro',error='m',micro=False).matrix]; n=len(mx)
@@ -165,23 +127,27 @@ def outside():
     p1=art(cloud(18,34,26)+cloud(150,22,24)+city(100,BV)+P('M-8 100H208',.4)+G(0,-97,1,put(c.me_side(),44,.4))+G(80,106-FL*.62,.62,fit(van(0),.62,1))+P('M-8 106H208',.9)+L('M-8 108.4H208'),"0 0 208 436.8","left:0;top:0;width:100mm;height:210mm")
     p1+='<h2>PICK UP &amp; DELIVERY</h2>'+rows([('매장에서 가져가기','한 잔부터'),('배달','12만원부터, 배달비 없음'),('배달하는 곳','매장에서 걸어서 10분 안'),('월요일부터 금요일','07:00 - 20:00'),('토요일, 공휴일','09:00 - 20:00'),('일요일','09:00 - 18:00')],'d1')+'<p class="h">주문 마감</p>'+rows([('음료 49잔까지','받으시기 3시간 전'),('음료 50잔부터','전날 오후 3시'),('디저트가 있으면','전날 낮 12시'),('문 연 뒤 3시간 안에 받으시면','전날 오후 5시')],'dd')
     p1+='<p class="tx cx">음료만 주문하셨다면 받으시기 2시간 전까지, 디저트가 있으면 전날 오후 3시까지 취소하실 때 전액 환불해 드립니다.</p>'+qs+'<p class="ad"><strong>QR을 찍고 편하게<br>단체주문하세요</strong><b>order.knitcoffee.co.kr</b><br>070-7717-0613<br>서울 중구 소월로2길 30, 상가동 107호</p>'
-    p2=f'<h2>DRINKS</h2><p class="tx">커피는 견과류의 단맛이 나는 코튼 블렌드, 과일 산미가 있는 실크 블렌드, 디카페인 중에서 고르실 수 있습니다. 한 주문 안에서 원두를 섞으셔도 됩니다.</p><div class="dr">{drinks()}</div>'
-    pk=M['PLATE']['price']
-    p3=f'<h2>DESSERTS</h2><p class="tx">휘낭시에와 타르트는 매장에서 매일 직접 굽습니다. 디저트가 들어간 주문은 전날 낮 12시까지 받습니다.</p><div class="ds">{dessert()}</div><p class="tx pk">디저트는 하나씩 봉투에 담아 드립니다. 한 분씩 용기에 담는 1인 포장은 한 분에 {pk}원이고, 두 개까지 담습니다.</p>'
+    p2=f'<h2>SET FOR ONE</h2><p class="big">1인 세트</p><p class="sb">음료 한 잔과 디저트 하나를<br>한 분 몫으로 준비합니다</p>'+art(pair(),"0 0 208 436.8",f"left:0;top:0;width:100mm;height:210mm;color:{INK}")+f'<p class="pr"><small>한 분</small>{won2(SETP)}<small>원부터</small></p>'
+    tl=lambda g,vb,a,b:f'<div><svg viewBox="{vb}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">{g}</svg><b>{a}</b><span>{b}</span></div>'
+    p3='<h2>MIX &amp; MATCH</h2><p class="h h1">디저트를 고르고</p><div class="tl">'+tl(fin(40,22,30,62,90),'0 0 80 44','플레인 휘낭시에',won(SETP))+tl(tart(40,22,21,'egg').replace(K,FOOD),'0 0 80 44','에그 타르트',won(EGG))+'</div>'
+    p3+=f'<p class="h h2k">음료는 자유롭게</p><p class="tx t2">음료 {nd}종을 한 분 한 분 다르게 고르실 수 있습니다. HOT과 ICE, 원두도 섞을 수 있어 취향이 달라도 한 번에 주문하실 수 있습니다.</p><p class="h h3k">인원별 금액</p><div class="tb"><p><span>인원</span><span>플레인 휘낭시에</span><span>에그 타르트</span></p>'+''.join(f'<p><b>{n}명</b><b>{won(SETP*n)}</b><b>{won(EGG*n)}</b></p>' for n in(10,20,30,50))+'</div><p class="note n2">아메리카노로 고르셨을 때의 금액입니다.</p>'
+    p3+=rows([('디저트를 한 분에 두 개',f'{won(TWO)}부터'),('한 분씩 용기에 담는 1인 포장',f'한 분에 {M["PLATE"]["price"]}원'),('주문 마감','전날 낮 12시')],'d3')+'<p class="tx pk">다른 음료와 디저트만 따로 고르실 수도 있습니다. 전체 메뉴와 가격은 QR로 보실 수 있습니다.</p>'
     p4=art(cover(),"0 0 208 436.8","left:0;top:0;width:100mm;height:210mm;clip-path:inset(0 -3mm 0 0)")+LG(0,0,1,INK).replace("<svg ","<svg class=lg ",1)+'<h1>DELIVERY<br>&amp; PICK UP</h1><p class="li">SPECIALTY COFFEE<br>HANDCRAFTED DESSERTS</p><p class="gd">회의와 손님맞이를 위한 단체주문</p>'
     return [p1,p2,p3,p4]
 CSS=f'''@font-face{{font-family:P;src:url(file://{R}/app/public/font/pretendard.woff2);font-weight:45 920}}
-*{{box-sizing:border-box;margin:0;padding:0}}@page{{size:406mm 216mm;margin:0}}html{{background:{K}}}html,body{{width:406mm;height:216mm;overflow:hidden}}body{{position:relative;color:{INK};background:{K} url(kraft.jpg) 0 0/406mm 216mm;font:450 3.05mm/1.6 P;word-break:keep-all;-webkit-print-color-adjust:exact;font-feature-settings:"tnum"}}
+*{{box-sizing:border-box;margin:0;padding:0}}@page{{size:406mm 216mm;margin:0}}html{{background:{K}}}html,body{{width:406mm;height:216mm;overflow:hidden}}body{{position:relative;color:{INK};background:{K} url(paper.jpg) 0 0/406mm 216mm;font:450 3.05mm/1.6 P;word-break:keep-all;-webkit-print-color-adjust:exact;font-feature-settings:"tnum"}}
 .p{{position:absolute;top:3mm;width:100mm;height:210mm}}.p>*{{position:absolute}}svg{{display:block}}svg.a{{overflow:visible}}.pan{{position:absolute;left:0;top:0;width:406mm;height:216mm}}
 h1,h2,h3,.li{{font-family:Archivo;font-stretch:125%;font-weight:800}}h2{{left:11mm;right:11mm;font-size:5.6mm;line-height:1;font-weight:700;letter-spacing:.05em}}.tx{{left:11mm;right:11mm;font-size:3.05mm;line-height:1.72;letter-spacing:-.01em}}
 .in h2{{top:111mm}}.in .ko{{left:11mm;right:11mm;top:120.2mm;font-size:4.6mm;line-height:1.4;font-weight:700;letter-spacing:-.02em}}.in .tx{{top:130.4mm}}.in dl{{top:155mm}}.note{{left:11mm;right:11mm;top:186.4mm;font-size:2.6mm}}
 dl{{left:11mm;right:11mm;border-top:.25mm solid}}dl div{{display:flex;justify-content:space-between;border-bottom:.12mm solid;line-height:6.9mm;font-size:3.05mm}}dd{{font-weight:660}}
-.out>h2{{top:13mm}}.out .tx{{top:21.6mm}}h3{{font-size:2.35mm;font-weight:700;letter-spacing:.1em;line-height:1}}.dr,.ds{{left:11mm;right:11mm}}.dr{{top:44.4mm}}.dr h3{{margin:4.4mm 0 1.4mm}}.dr h3:first-child{{margin-top:0}}ul{{list-style:none;border-top:.25mm solid}}ul li{{display:flex;align-items:center;min-height:6.05mm;border-bottom:.12mm solid;font-size:3.1mm;line-height:1.2}}li span{{flex:1}}li small{{font-size:2.35mm;font-weight:430;margin-left:2mm}}ul i{{font:700 1.75mm Archivo;font-stretch:115%;width:6.6mm;letter-spacing:.04em}}ul li b{{width:9mm;text-align:right;font-weight:680}}li em{{font-style:normal}}
-.ds{{top:39mm}}.ds h3{{margin-bottom:1.6mm}}.ds ul+h3{{margin-top:5.4mm}}.ds li{{min-height:13.6mm}}.ds svg{{width:15mm;height:11.6mm;margin-right:4mm;overflow:visible}}.ds small{{display:block;margin:1mm 0 0;font-size:2.6mm}}.ds li span{{font-weight:600}}.out .pk{{top:auto;bottom:10.5mm}}
+.out>h2{{top:13mm}}.out .tx{{top:21.6mm}}.out .pk{{top:auto;bottom:10.5mm}}
+.dark{{color:{K}}}.dark::before{{content:"";position:absolute;inset:-3mm 0;background:{INK}}}.dark h2{{top:13mm}}.big{{left:10mm;top:22mm;font-size:17mm;line-height:1.1;font-weight:760;letter-spacing:-.04em}}.sb{{left:11mm;top:46mm;font-size:4.2mm;line-height:1.5;font-weight:540}}.pr{{left:11mm;right:11mm;top:171mm;font-size:18mm;line-height:1;font-weight:760;letter-spacing:-.03em;white-space:nowrap}}.pr small{{font-size:4.6mm;font-weight:620;letter-spacing:0;margin:0 1.6mm 0 0}}.pr small+small,.pr small:last-child{{margin:0 0 0 1.6mm}}
+.out .h1{{top:25mm}}.tl{{left:11mm;right:11mm;top:31.5mm;display:flex;gap:4mm}}.tl div{{flex:1;border:.25mm solid;padding:3.4mm 3mm 3mm;text-align:center;line-height:1.5}}.tl svg{{width:100%;height:21mm;margin-bottom:2.6mm;overflow:visible}}.tl b{{display:block;font-weight:660;font-size:3.3mm}}.tl span{{font-size:3.3mm}}.out .h2k{{top:79mm}}.out .t2{{top:84mm}}.out .h3k{{top:103.5mm}}.tb{{left:11mm;right:11mm;top:109mm;border-top:.25mm solid}}.tb p{{display:flex;border-bottom:.12mm solid;line-height:7.2mm;font-size:3.3mm}}.tb p:first-child{{font-size:2.8mm;line-height:6.2mm}}.tb p>*{{flex:1.3;text-align:right;font-weight:680}}.tb span{{font-weight:480!important}}.tb p>:first-child{{flex:.8;text-align:left}}.out .n2{{top:146mm}}.out .d3{{top:156mm}}
 .h{{left:11mm;top:112mm;font-weight:680;font-size:3.4mm;line-height:1}}.out .d1{{top:68.4mm}}.dd{{top:117.6mm}}.out>.a+h2{{top:59mm;font-size:5mm;letter-spacing:.03em;white-space:nowrap}}.out dl div{{line-height:6.3mm}}.out .cx{{top:146mm}}.q{{left:11mm;bottom:12mm;width:27mm;height:27mm}}.ad{{left:42mm;bottom:11.2mm;line-height:1.5;font-size:2.95mm}}.ad strong{{display:block;font-size:3.7mm;font-weight:680;line-height:1.4;margin-bottom:1.6mm}}.ad b{{font-weight:700}}
 .lg{{left:39mm!important;top:17mm;width:22mm;height:16.8mm}}.cover h1{{left:0;right:0;top:143mm;text-align:center;font-size:6.1mm;line-height:1.35;letter-spacing:.09em}}.li{{left:0;right:0;top:168mm;text-align:center;font-size:3mm;font-weight:700;line-height:1.55;letter-spacing:.08em}}.gd{{left:0;right:0;bottom:12mm;text-align:center;font-size:4mm;font-weight:640}}'''
 def page(name,pan,ps,k):
-    b=''.join(f'<section class="p {k}{" cover" if k=="out" and i==3 else ""}" style="left:{3+100*i}mm">{x}</section>' for i,x in enumerate(ps))
+    b=''.join(f'<section class="p {k}{" cover" if k=="out" and i==3 else " dark" if k=="out" and i==1 else ""}" style="left:{3+100*i}mm">{x}</section>' for i,x in enumerate(ps))
     if pan: b=f'<svg class="pan" viewBox="{-3*U} {-3*U} {406*U} {216*U}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">{pan}</svg>'+b
-    open(f'{B}{name}.html','w').write(f'<!doctype html><html lang="ko"><meta charset="utf-8"><link rel="stylesheet" href="{c.FONT}"><style>{CSS}</style><body>{b}</body></html>')
+    h=f'<!doctype html><html lang="ko"><meta charset="utf-8"><link rel="stylesheet" href="{c.FONT}"><style>{CSS}</style><body>{b}</body></html>'
+    for n in USE: open(f'{B}{n}/{name}.html','w').write(re.sub('|'.join((INK,K,TONE,FOOD)),lambda q:PAL[n][(INK,K,TONE,FOOD).index(q[0])],h))
 page('in',inside(),IN,'in'); page('out','',outside(),'out')
