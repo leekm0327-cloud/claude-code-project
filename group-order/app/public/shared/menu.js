@@ -25,8 +25,8 @@ export const MENU = [
   { id: 'tpc', name: '피칸 타르트', price: 4000, kind: 'dessert', photo: true },
   { id: 'tbf', name: '비프 타르트', price: 5500, kind: 'dessert', photo: true },
 ];
-// 세트는 음료 하나와 디저트 하나를 인원수만큼 담아 줍니다. 값은 따로 정하지 않고 메뉴 가격을 더해 보여 줍니다.
-export const SETS = [{ name: '아메리카노 세트', drink: 'ame' }, { name: '라떼 세트', drink: 'lat' }];
+// 1인 세트는 음료 하나와 디저트 하나를 인원수만큼 담아 줍니다. 값은 따로 정하지 않고 메뉴 가격을 더해 보여 줍니다.
+export const SET_DRINKS = ['ame', 'lat']; // 1인 세트에서 먼저 보여 줄 음료. 나머지는 다른 음료 안에 있습니다.
 export const SET_DESSERTS = ['fpl', 'teg']; // 맨 앞이 먼저 담깁니다.
 // n명을 지금 비율대로 빠짐없이 나눕니다: share({ a: 1, b: 1 }, 15) 는 { a: 8, b: 7 }
 export function share(parts, n) {

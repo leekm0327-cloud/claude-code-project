@@ -1,5 +1,5 @@
 import * as R from '../shared/rules.js';
-import { MENU, SETS, SET_DESSERTS, share, TEMPS, tempsOf, BEANS, itemsOf, toLines } from '../shared/menu.js';
+import { MENU, SET_DRINKS, SET_DESSERTS, share, TEMPS, tempsOf, BEANS, itemsOf, toLines } from '../shared/menu.js';
 import { FAQ, PROOFS } from '../shared/core.js';
 import { logoSvg } from './logo.js';
 import { FOOT } from './foot.js';
@@ -9,6 +9,9 @@ const won = R.won, full = (d, t) => R.say(R.at(d, t));
 const clamp = v => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
 const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '주문을 확인하고 있습니다.', pay: () => '주문이 확정되었습니다. 결제해 주세요.', paid: o => `${R.say(R.at(o.date, o.time)).replace(/(오전|오후|낮) /, '$1\u00a0')}에 뵙겠습니다.`, making: () => '지금 만들고 있습니다.', ready: o => o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : '준비되었습니다. 매장에서 받아 가세요.', out: () => '배달하러 가고 있습니다.', done: () => '맛있게 드세요.', cancelled: () => '취소된 주문입니다.', expired: () => '결제 시한이 지났습니다.', noshow: () => '찾아가지 않으신 주문입니다.' };
 
+
+// 받는 방법에 맞춰 날짜와 시간을 여쭙는 말
+const ASK = { none: { day: '며칠에 필요하신가요', hour: '몇 시에 필요하신가요' }, pickup: { day: '며칠에 가지러 오시나요', hour: '몇 시에 가지러 오시나요' }, delivery: { day: '며칠에 가져다드릴까요', hour: '몇 시에 가져다드릴까요' } };
 
 export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '' } = {}) {
   let order = null, stop = null, talk = null, tried = false, draft = null, set = api.settings();
@@ -50,7 +53,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     tried = false;  set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
     const old = !draft && stash();
     if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; draft.warm ||= {}; draft.mode ||= 'menu'; }
-    if (!draft) { draft = { people: 20, split: {}, mode: 'set', kit: null, warm: {}, way: 'pickup', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
+    if (!draft) { draft = { people: 20, split: {}, mode: 'set', kit: null, warm: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
     for (const m of MENU) if (m.kind === 'drink' && m.bean !== false) { const s = (draft.split[m.id] || []).filter(id => on.some(b => b.id === id)); draft.split[m.id] = s.length ? s : [on[0].id]; }
     if (draft.fresh) { draft.fresh = false; draft.auto = 20; draft.qty = {}; }
     const can = new Set(itemsOf(set).map(i => i.key)); for (const k in draft.qty) if (!can.has(k)) delete draft.qty[k]; // 그사이 품절되거나 꺼진 것
@@ -61,16 +64,18 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const f = (k, label, attr = '') => `<div class="field"><label for="g-${k}">${label}</label><input id="g-${k}" data-f="${k}" value="${esc(draft[k])}" aria-describedby="e-${k}" ${attr}><p class="bad" id="e-${k}" hidden></p></div>`;
     root.innerHTML = `${bar}<form class="page" novalidate><div class="main">
       ${msg ? `<p class="note bad" role="alert">${esc(msg)}</p>` : ''}
-      <section class="hero"><h1><label for="g-people">몇 분이 드시나요</label></h1><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}"><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[5, 10, 15, 20, 25, 30, 35, 40, 45, 50].map(n => `<button type="button" data-n="${n}">${n}명</button>`).join('')}</div><p class="sub">50명이 넘으면 위 숫자를 눌러 적어 주세요.</p></section>
-      <section id="sets" hidden><h2>어떤 세트로 드릴까요</h2><div class="ways" role="group" aria-label="세트" data-sets></div><button type="button" class="link" data-do="tune">음료만 주문하거나 다른 메뉴 고르기</button></section>
-      <section id="treat" hidden><h2>디저트는 무엇으로 드릴까요</h2><div class="treats" role="group" aria-label="디저트" data-treats></div><p data-kitsum aria-live="polite"></p><details class="fold"><summary>섞어 담거나 잔 수 바꾸기</summary><div data-mixes></div></details><p class="sub">세트는 받으시는 전날 낮 12시까지 주문하실 수 있습니다. 음료와 디저트는 따로 담아 드립니다.</p></section>
-      <section id="when"><h2>며칠에 받으시나요</h2><div class="cal" data-cal></div></section>
-      <section id="time"><h2>몇 시에 받으시나요</h2><p class="pickd" data-picked aria-live="polite"></p><div data-prob aria-live="polite"></div><div data-times></div></section>
+      <section class="hero"><h1>어떻게 받으시나요</h1><div class="ways" id="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>PICK UP</b><em>매장에 들러 가져갈게요</em><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>DELIVERY</b><em>제가 있는 곳으로 가져다주세요</em><span>12만원부터, 배달비 없음</span></button></div><p class="bad" id="e-way" hidden></p></section>
+      <section id="who"><h2><label for="g-people">몇 분이 드시나요</label></h2><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><span><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}">명</span><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 40, 50].map(n => `<button type="button" data-n="${n}" aria-label="${n}명">${n}</button>`).join('')}</div></section>
+      <section id="sets" hidden><h2>무엇을 드릴까요</h2><div class="ways" role="group" aria-label="주문 방식" data-modes></div><div class="kit" data-kit>
+        <h3>음료 한 잔</h3><div class="trio" role="group" aria-label="세트 음료" data-sets></div><div class="chips" role="group" aria-label="다른 음료" data-others></div>
+        <div class="kit" data-treat-box><h3>디저트 하나</h3><div class="treats" role="group" aria-label="세트 디저트" data-treats></div><p data-kitsum aria-live="polite"></p><p class="bad" data-short hidden></p><details class="fold"><summary>섞어 담거나 잔 수 바꾸기</summary><div data-mixes></div></details></div><p class="sub">세트는 전날 낮 12시까지 주문하실 수 있습니다. 음료와 디저트는 따로 담아 드립니다.</p></div></section>
       <section id="menu"><h2>어떤 음료를 드릴까요</h2><div data-drinks></div><p class="sub" data-gap hidden></p></section>
-      <section id="sweets"><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><div data-sweets></div></section>
-      <section><h2>어떻게 받으시나요</h2><div class="ways" id="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>PICK UP</b><em>매장에 들러 가져갈게요</em><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>DELIVERY</b><em>제가 있는 곳으로 가져다주세요</em><span>12만원부터, 배달비 없음</span></button></div><p class="bad" data-short aria-live="polite" hidden></p>
-        <div data-addr><div class="join">${f('addr', '배달받으실 주소', `autocomplete="street-address" maxlength="90" ${draft.byHand ? '' : 'readonly placeholder="도로명이나 건물 이름으로 찾기"'}`)}<button type="button" class="alt" data-do="find" ${draft.byHand ? 'hidden' : ''}>주소 찾기</button></div><p class="sub" data-hand role="status" hidden></p><div data-finder hidden><div data-kakao></div><button type="button" class="link" data-do="byhand">목록에 없으면 직접 적기</button></div>${f('addr2', '상세 주소', 'maxlength="50" placeholder="층, 호수, 부서 이름"')}<p class="sub">배달은 매장에서 먼저 확인한 뒤 결제하실 수 있습니다. 걸어서 10분 안을 기준으로 가져다드립니다.</p></div>
-        ${set.receive.length ? `<div class="recv" role="group" aria-label="받으실 모습">${set.receive.map((x, i) => `<button type="button" data-recv="${i}">${esc(x)}</button>`).join('')}</div><p class="bad" id="e-receive" hidden></p>` : ''}</section>
+      <section id="sweets"><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><div data-sweets></div><p class="bad" data-short hidden></p></section>
+      <section id="when"><h2 data-ask="day"></h2><div class="cal" data-cal></div></section>
+      <section id="time"><h2 data-ask="hour"></h2><p class="pickd" data-picked aria-live="polite"></p><div data-prob aria-live="polite"></div><div data-times></div></section>
+      <section data-where-box><h2>어디로 가져다드릴까요</h2>
+        <div data-addr><div class="join">${f('addr', '배달받으실 주소', `autocomplete="street-address" maxlength="90" ${draft.byHand ? '' : 'readonly placeholder="도로명이나 건물 이름으로 찾기"'}`)}<button type="button" class="alt" data-do="find" ${draft.byHand ? 'hidden' : ''}>주소 찾기</button></div><p class="sub" data-hand role="status" hidden></p><div data-finder hidden><div data-kakao></div><button type="button" class="link" data-do="byhand">목록에 없으면 직접 적기</button></div>${f('addr2', '상세 주소', 'maxlength="50" placeholder="층, 호수, 부서 이름"')}<p class="sub">배달은 매장에서 먼저 확인한 뒤 결제하실 수 있습니다. 걸어서 10분 안을 기준으로 가져다드립니다.</p></div></section>
+      ${set.receive.length ? `<section><h2>어떤 모습으로 받으시나요</h2><div class="recv" role="group" aria-label="받으실 모습">${set.receive.map((x, i) => `<button type="button" data-recv="${i}">${esc(x)}</button>`).join('')}</div><p class="bad" id="e-receive" hidden></p></section>` : ''}
       <section><h2>부탁하실 것이 있나요</h2><details class="fold" ${draft.requests.length || draft.mine.length || draft.memo.trim() || saved().length ? 'open' : ''}><summary data-asked></summary><div><div class="chips" data-reqs></div><div class="field"><label for="g-memo">직접 적기</label><textarea id="g-memo" data-f="memo" maxlength="150">${esc(draft.memo)}</textarea></div><button type="button" class="link" data-do="save" hidden>다음에도 쓰게 저장하기</button></div></details></section>
       <section><h2>연락받으실 분</h2><div class="pair">${f('name', '성함', 'autocomplete="name" maxlength="40"')}${f('phone', '휴대전화', 'type="tel" autocomplete="tel" maxlength="20"')}</div>
         <div class="field"><label for="g-proof">필요한 증빙</label><select id="g-proof" data-f="proof">${PROOFS.map(p => `<option>${p}</option>`).join('')}</select><p class="sub" data-taxhint hidden>계좌이체로 결제하시면 세금계산서를 보내 드립니다. 카드로 결제하시면 카드 영수증이 세금계산서를 대신합니다.</p></div>
@@ -109,40 +114,68 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     if (draft.each && first('dessert')) draft.qty[first('dessert')] = n;
   }
   // 세트. draft.kit은 음료와 디저트를 어떤 비율로 담을지, draft.warm은 음료마다 따뜻하게 드실 비율입니다. 합은 늘 인원수와 같습니다.
-  const named = id => MENU.find(m => m.id === id), kitList = () => ({ drink: SETS.map(x => x.drink).filter(id => !sold(id)), dessert: SET_DESSERTS.filter(id => !sold(id)) });
+  const named = id => MENU.find(m => m.id === id), kitList = () => ({ drink: MENU.filter(m => m.kind === 'drink' && !sold(m.id)).map(m => m.id), dessert: SET_DESSERTS.filter(id => !sold(id)) });
   const canSet = () => { const l = kitList(); return l.drink.length > 0 && l.dessert.length > 0; }, parts = kind => share(draft.kit[kind], draft.people || 1);
+  const keyOf = (id, t) => named(id).bean === false ? `${id}-${t}` : `${id}-${t}-${draft.split[id][0]}`;
   function fillKit() {
     draft.qty = parts('dessert'); draft.each = false; for (const id in draft.split) draft.split[id].length = 1;
-    for (const [id, n] of Object.entries(parts('drink'))) { const hot = id in draft.warm ? Math.round(n * draft.warm[id]) : Math.floor(n * season()); draft.qty[`${id}-ice-${draft.split[id][0]}`] = n - hot; draft.qty[`${id}-hot-${draft.split[id][0]}`] = hot; }
+    for (const [id, n] of Object.entries(parts('drink'))) {
+      const ts = tempsOf(named(id)), hot = !ts.includes('ice') ? n : !ts.includes('hot') ? 0 : id in draft.warm ? Math.round(n * draft.warm[id]) : Math.floor(n * season());
+      for (const t of ts) draft.qty[keyOf(id, t)] = t === 'hot' ? hot : n - hot;
+    }
+  }
+  // 1인 세트와 하나씩 고르기를 오가도 양쪽에서 고르신 것을 지우지 않습니다.
+  function mode(to) {
+    if (to === draft.mode) return; draft.mode = to;
+    if (to === 'menu') {
+      draft.kitWas = draft.kit; draft.kit = null;
+      if (draft.other) ({ qty: draft.qty, split: draft.split } = draft.other); else if (!lines().length) people(draft.people || 1, true);
+      const can = new Set(itemsOf(set).map(i => i.key)); draft.qty = Object.fromEntries(Object.entries(draft.qty).filter(([k]) => can.has(k)));
+      draft.from = JSON.stringify(lines()); drinks();
+    } else {
+      if (draft.other || draft.from !== JSON.stringify(lines())) draft.other = structuredClone({ qty: draft.qty, split: draft.split });
+      draft.kit = draft.kitWas || null; draft.qty = {}; if (draft.kit) fillKit(); sets();
+    }
   }
   function pickSet(id) {
-    draft.people ||= 1; draft.mode = 'set'; draft.kit = { drink: { [id]: 1 }, dessert: draft.kit?.dessert || { [kitList().dessert[0]]: 1 } }; fillKit();
+    draft.people ||= 1; draft.mode = 'set'; draft.kit = { drink: { [id]: 1 }, dessert: draft.kit?.dessert || { [kitList().dessert[0]]: 1 } }; draft.more = false; fillKit(); sets();
     if (!draft.dated && !open(draft.date)) { const last = R.addDays(today(), R.RULES.maxDays); let d = draft.date; while (d < last && !open(d)) d = R.addDays(d, 1); if (open(d)) pickDay(d); } // 날짜를 고르시기 전이면 받을 수 있는 첫날로
   }
-  // 나눠 담기. 한쪽을 늘리면 다른 쪽이 그만큼 줄어듭니다. key는 'drink:lat', 'dessert:teg', 'ame:hot'
-  const mixAt = key => { const [a, b] = key.split(':'); return a in draft.kit ? parts(a)[b] || 0 : draft.qty[`${a}-${b}-${draft.split[a][0]}`] || 0; };
+  // 나눠 담기. 한쪽을 늘리면 나머지가 그만큼 줄어듭니다. key는 'drink:lat', 'dessert:teg', 'ame:hot'
+  const mixList = kind => kind === 'dessert' ? kitList().dessert : kitList().drink.filter(id => SET_DRINKS.includes(id) || id in (draft.kit?.drink || {}));
+  const mixAt = key => { const [a, b] = key.split(':'); return a in draft.kit ? parts(a)[b] || 0 : draft.qty[keyOf(a, b)] || 0; };
   function mixTo(key, v) {
     const [a, b] = key.split(':'), all = a in draft.kit ? draft.people || 1 : parts('drink')[a] || 0, n = Math.min(all, clamp(v));
-    if (a in draft.kit) draft.kit[a] = { [b]: n, [kitList()[a].find(id => id !== b)]: all - n }; else if (all) draft.warm[a] = (b === 'hot' ? n : all - n) / all;
+    if (a in draft.kit) {
+      const now = parts(a), rest = Object.fromEntries(mixList(a).filter(id => id !== b).map(id => [id, now[id] || 0])), ids = Object.keys(rest); if (!ids.length) return;
+      if (!ids.some(id => rest[id])) rest[ids[0]] = 1;
+      draft.kit[a] = { ...share(rest, all - n), [b]: n };
+    } else if (all) draft.warm[a] = (b === 'hot' ? n : all - n) / all;
     fillKit();
   }
   const mixer = (key, label, name) => `<div class="st on" data-mix="${key}"><span>${label}</span><button type="button" data-mx="${key}" data-by="-1" aria-label="${name} 하나 빼기">−</button><input id="x-${key.replace(':', '-')}" data-mx="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-mx="${key}" data-by="1" aria-label="${name} 하나 더하기">+</button></div>`;
   function sets() {
-    const l = kitList(), row = (name, id, list) => `<div class="mi" data-row="${id}"><div class="nm">${name}</div><div class="ct">${list.map(x => mixer(...x)).join('')}</div></div>`;
-    $$(root, '[data-sets]').innerHTML = SETS.filter(x => l.drink.includes(x.drink)).map(x => `<button type="button" data-set="${x.drink}"><b>${x.name}</b><span>디저트 하나 포함<br>1인 ${won(costOf(x.drink, l.dessert.reduce((a, b) => named(b).price < named(a).price ? b : a, l.dessert[0])))}부터</span></button>`).join('');
+    const l = kitList(); if (!canSet()) return; const row = (name, id, list) => `<div class="mi" data-row="${id}"><div class="nm">${name}</div><div class="ct">${list.map(x => mixer(...x)).join('')}</div></div>`;
+    const low = (ids, f) => Math.min(...ids.map(f)), quick = SET_DRINKS.filter(id => l.drink.includes(id)), more = l.drink.filter(id => !quick.includes(id)), price = id => named(id).price;
+    $$(root, '[data-modes]').innerHTML = `<button type="button" data-mode="set"><b>1인 세트</b><em>음료 + 디저트 하나씩</em><span>${won(low(l.drink, price) + low(l.dessert, price))}부터</span></button><button type="button" data-mode="menu"><b>하나씩 고르기</b><em>음료만 주문해도 좋아요</em><span>${won(low(l.drink, price))}부터</span></button>`;
+    $$(root, '[data-sets]').innerHTML = quick.map(id => `<button type="button" data-set="${id}"><b>${named(id).name}</b><span data-cost></span></button>`).join('') + (more.length ? '<button type="button" data-do="more"><b>다른 음료</b><span data-other></span></button>' : '');
+    $$(root, '[data-others]').innerHTML = more.map(id => `<button type="button" data-set="${id}">${named(id).name}${named(id).group === '차' ? ` <small>${named(id).note}</small>` : ''}</button>`).join('');
     $$(root, '[data-treats]').innerHTML = l.dessert.map(id => `<button type="button" data-treat="${id}"><span class="ph"><img src="img/${id}.webp" width="256" height="256" alt=""></span><span><b>${named(id).name}</b><span data-cost></span></span></button>`).join('');
-    $$(root, '[data-mixes]').innerHTML = (l.drink.length > 1 ? row('음료', 'drink', l.drink.map(id => [`drink:${id}`, named(id).name, named(id).name])) : '') + (l.dessert.length > 1 ? row('디저트', 'dessert', l.dessert.map(id => [`dessert:${id}`, named(id).name, named(id).name])) : '') + l.drink.map(id => row(named(id).name, id, Object.entries(TEMPS).map(([t, x]) => [`${id}:${t}`, x, `${named(id).name} ${x}`]))).join('');
+    const d = mixList('drink'); $$(root, '[data-mixes]').innerHTML = (d.length > 1 ? row('음료', 'drink', d.map(id => [`drink:${id}`, named(id).name, named(id).name])) : '') + (l.dessert.length > 1 ? row('디저트', 'dessert', l.dessert.map(id => [`dessert:${id}`, named(id).name, named(id).name])) : '') + d.filter(id => tempsOf(named(id)).length > 1).map(id => row(named(id).name, id, Object.entries(TEMPS).map(([t, x]) => [`${id}:${t}`, x, `${named(id).name} ${x}`]))).join('');
   }
-  const costOf = (drink, dessert) => named(drink).price + set.beans[draft.split[drink][0]].extra + named(dessert).price;
+  const costOf = (drink, dessert) => named(drink).price + (named(drink).bean === false ? 0 : set.beans[draft.split[drink][0]].extra) + named(dessert).price;
   function kits() {
-    const q = x => $$(root, x), k = draft.mode === 'set' && draft.kit, d = k ? parts('drink') : {}, s = k ? parts('dessert') : {};
-    q('#sets').hidden = !canSet(); q('#treat').hidden = !k; q('#menu').hidden = q('#sweets').hidden = draft.mode === 'set'; q('[data-do=tune]').hidden = draft.mode !== 'set';
-    for (const b of root.querySelectorAll('[data-set]')) b.setAttribute('aria-pressed', String(!!d[b.dataset.set]));
+    const q = x => $$(root, x), on = draft.mode === 'set', k = on && draft.kit, d = k ? parts('drink') : {}, s = k ? parts('dessert') : {}, top = o => Object.keys(o).sort((a, b) => o[b] - o[a])[0];
+    q('#sets').hidden = !canSet(); q('[data-kit]').hidden = !on; q('[data-treat-box]').hidden = !k; q('#menu').hidden = q('#sweets').hidden = on; if (!canSet()) return;
+    for (const b of root.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === draft.mode)); if (!on) return;
+    const sweet = top(s) || kitList().dessert[0], extra = Object.keys(d).filter(id => d[id] && !SET_DRINKS.includes(id)), m = q('[data-do=more]');
+    for (const b of root.querySelectorAll('[data-set]')) { b.setAttribute('aria-pressed', String(!!d[b.dataset.set])); const c = $$(b, '[data-cost]'); if (c) c.textContent = `1인 ${won(costOf(b.dataset.set, sweet))}`; }
+    if (m) { m.setAttribute('aria-pressed', String(extra.length > 0)); m.setAttribute('aria-expanded', String(!!draft.more)); $$(m, '[data-other]').textContent = extra.length ? extra.map(id => named(id).name).join(', ') : `${root.querySelectorAll('[data-others] button').length}가지 보기`; }
+    q('[data-others]').hidden = !draft.more;
     if (!k) return;
-    const main = Object.keys(d).sort((a, b) => d[b] - d[a])[0];
-    for (const b of root.querySelectorAll('[data-treat]')) { b.setAttribute('aria-pressed', String(!!s[b.dataset.treat])); $$(b, '[data-cost]').textContent = `1인 ${won(costOf(main, b.dataset.treat))}`; }
-    const drinksIn = kitList().drink.filter(id => d[id]).map(id => `${named(id).name} ${Object.keys(TEMPS).filter(t => mixAt(`${id}:${t}`)).map(t => `${TEMPS[t]} ${mixAt(`${id}:${t}`)}잔`).join(', ')}`), sweetsIn = kitList().dessert.filter(id => s[id]).map(id => `${named(id).name} ${s[id]}개`);
-    q('[data-kitsum]').innerHTML = `<b>${draft.people || 1}명분을 담았습니다.</b><br>${[...drinksIn, sweetsIn.join(', ')].join('<br>')}`;
+    for (const b of root.querySelectorAll('[data-treat]')) { b.setAttribute('aria-pressed', String(!!s[b.dataset.treat])); $$(b, '[data-cost]').textContent = `1인 ${won(costOf(top(d), b.dataset.treat))}`; }
+    const drinksIn = kitList().drink.filter(id => d[id]).map(id => `${named(id).name} ${tempsOf(named(id)).filter(t => mixAt(`${id}:${t}`)).map(t => `${TEMPS[t]} ${mixAt(`${id}:${t}`)}잔`).join(', ')}`), sweetsIn = kitList().dessert.filter(id => s[id]).map(id => `${named(id).name} ${s[id]}개`);
+    q('[data-kitsum]').innerHTML = `<b>1인 세트 ${draft.people || 1}명분을 담았습니다.</b><br>${[...drinksIn, sweetsIn.join(', ')].join('<br>')}`;
     for (const e of root.querySelectorAll('[data-row]')) if (named(e.dataset.row)) e.hidden = !d[e.dataset.row];
     for (const e of root.querySelectorAll('[data-mix]')) { const i = $$(e, 'input'); if (i !== document.activeElement) i.value = mixAt(e.dataset.mix); }
   }
@@ -188,7 +221,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     $$(root, '[data-asked]').textContent = [...draft.requests, ...draft.mine, draft.memo.trim()].filter(Boolean).join(', ') || '요청사항 고르거나 적기';
     const b = $$(root, '[data-do=save]'); b.hidden = !draft.memo.trim() || mine.includes(draft.memo.trim());
   }
-  const missing = () => [[draft.way !== 'delivery' || draft.addr.trim(), draft.byHand ? '배달받으실 주소를 적어 주세요.' : '주소 찾기를 눌러 배달받으실 주소를 골라 주세요.', 'addr'], [draft.way !== 'delivery' || draft.addr2.trim(), '층이나 호수를 적어 주세요. 예: 8층', 'addr2'], [!set.receive.length || set.receive.includes(draft.receive), '받으실 모습을 골라 주세요.', 'receive'], [draft.name.trim(), '성함을 적어 주세요.', 'name'], [R.phoneOk(draft.phone), '휴대전화 번호를 끝까지 적어 주세요.', 'phone'], [draft.proof !== '세금계산서' || draft.bizNo.replace(/\D/g, '').length === 10, '사업자등록번호 10자리를 적어 주세요.', 'bizNo'], [draft.proof !== '세금계산서' || /^\S+@\S+\.\S+$/.test(draft.bizEmail), '이메일을 확인해 주세요.', 'bizEmail']].filter(x => !x[0]);
+  const missing = () => [[draft.way, 'PICK UP과 DELIVERY 중에서 골라 주세요.', 'way'], [draft.way !== 'delivery' || draft.addr.trim(), draft.byHand ? '배달받으실 주소를 적어 주세요.' : '주소 찾기를 눌러 배달받으실 주소를 골라 주세요.', 'addr'], [draft.way !== 'delivery' || draft.addr2.trim(), '층이나 호수를 적어 주세요. 예: 8층', 'addr2'], [!set.receive.length || set.receive.includes(draft.receive), '받으실 모습을 골라 주세요.', 'receive'], [draft.name.trim(), '성함을 적어 주세요.', 'name'], [R.phoneOk(draft.phone), '휴대전화 번호를 끝까지 적어 주세요.', 'phone'], [draft.proof !== '세금계산서' || draft.bizNo.replace(/\D/g, '').length === 10, '사업자등록번호 10자리를 적어 주세요.', 'bizNo'], [draft.proof !== '세금계산서' || /^\S+@\S+\.\S+$/.test(draft.bizEmail), '이메일을 확인해 주세요.', 'bizEmail']].filter(x => !x[0]);
   const place = () => [draft.addr.trim(), draft.addr2.trim()].filter(Boolean).join(', ');
   // 주소 찾기. 열리지 않거나 목록에 없으면 직접 적습니다.
   function byHand(msg = '') {
@@ -211,26 +244,26 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     kits();
     q('[data-do=sweet]').hidden = !first('dessert'); q('[data-do=sweet]').textContent = sweets() ? '디저트 모두 빼기' : first('dessert') === 'fpl' ? '휘낭시에를 한 분에 하나씩 담기' : `${MENU.find(m => m.id === first('dessert'))?.name}, 한 분에 하나씩 담기`;
     for (const b of root.querySelectorAll('[data-way]')) b.setAttribute('aria-pressed', String(b.dataset.way === draft.way)); for (const b of root.querySelectorAll('[data-recv]')) b.setAttribute('aria-pressed', String(set.receive[b.dataset.recv] === draft.receive));
-    q('[data-addr]').hidden = draft.way !== 'delivery'; q('[data-biz]').hidden = q('[data-taxhint]').hidden = draft.proof !== '세금계산서';
+    q('[data-where-box]').hidden = draft.way !== 'delivery'; for (const e of root.querySelectorAll('[data-ask]')) e.textContent = ASK[draft.way || 'none'][e.dataset.ask]; q('[data-biz]').hidden = q('[data-taxhint]').hidden = draft.proof !== '세금계산서';
     calendar(); requests();
     const bad = some ? r.problems.filter(x => x.code !== 'delivery') : [], notes = some ? r.notices : [];
-    q('[data-prob]').innerHTML = bad.length || notes.length ? `<div class="note">${bad.map(x => `<p class="bad">${esc(x.text)}</p>${x.times.length ? `<div>${x.times.map(t => `<button type="button" class="alt" data-time="${t}">${full(draft.date, t).replace(/^.*?\) /, '')}에 받기</button>`).join('')}</div>` : ''}`).join('')}${notes.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : '';
-    q('[data-when]').textContent = full(draft.date, draft.time); q('[data-where]').textContent = draft.way === 'delivery' ? place() || '배달로 받기' : '매장에서 받기';
+    q('[data-prob]').innerHTML = bad.length || notes.length ? `<div class="note">${bad.map(x => `<p class="bad">${esc(x.text)}</p>${x.times.length ? `<div>${x.times.map(t => `<button type="button" class="alt" data-time="${t}">${full(draft.date, t).replace(/^.*?\) /, '')} 고르기</button>`).join('')}</div>` : ''}`).join('')}${notes.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : '';
+    q('[data-when]').textContent = full(draft.date, draft.time); q('[data-where]').textContent = draft.way === 'delivery' ? place() || 'DELIVERY, 가져다드립니다' : draft.way ? 'PICK UP, 매장에서 가져가기' : '받는 방법을 아직 고르지 않으셨습니다';
     q('[data-lines]').innerHTML = l.map(x => `<dt>${esc(x.label)}</dt><dd>${x.qty}${x.kind === 'drink' ? '잔' : '개'}</dd>`).join('') || '<dt>아직 담은 것이 없습니다</dt><dd></dd>';
     const off = cutOf(r.total); if (draft.cp) { q('[data-cut]').textContent = off ? `−${won(off)}` : ''; const n = q('[data-cpnote]'); n.hidden = !!off; n.textContent = `${won(draft.cp.min)}부터 쓰실 수 있는 ${won(draft.cp.amount)} 쿠폰이 있습니다.`; }
     for (const e of root.querySelectorAll('[data-total]')) e.textContent = won(r.total - off);
-    const late = bad.some(x => x.code !== 'empty'); q('[data-dock]').classList.toggle('bad', late); q('[data-dock]').textContent = late ? '시간을 다시 골라 주세요' : r.short ? `배달까지 ${won(r.short)}` : !some && draft.mode === 'set' ? '세트를 골라 주세요' : full(draft.date, draft.time);
+    const late = bad.some(x => x.code !== 'empty'); q('[data-dock]').classList.toggle('bad', late); q('[data-dock]').textContent = !draft.way ? '받는 방법을 골라 주세요' : late ? '시간을 다시 골라 주세요' : r.short && some ? `배달까지 ${won(r.short)}` : !some && draft.mode === 'set' ? '세트 음료를 골라 주세요' : full(draft.date, draft.time);
     q('[data-due]').innerHTML = some && r.deadline ? `<dt>주문 마감</dt><dd>${R.say(r.deadline)}</dd><dt>전액 환불</dt><dd>${R.say(r.freeCancel)}까지</dd>` : '';
-    const miss = missing(), err = q('[data-err]'), short = q('[data-short]'), n = miss.length;
-    short.hidden = !(r.short && some); short.textContent = `배달은 12만원부터입니다. ${won(r.short)} 더 담으시거나 PICK UP으로 바꿔 주세요.`;
-    for (const p of root.querySelectorAll('.field>p[id^=e-],#e-receive')) { const k = p.id.slice(2); if (k === 'coupon') continue; const m = tried && miss.find(x => x[2] === k); p.hidden = !m; p.textContent = m ? m[1] : ''; q(`#g-${k}`)?.setAttribute('aria-invalid', String(!!m)); }
-    err.textContent = !tried ? '' : r.problems.length ? (r.short && some ? short.textContent : r.problems[0].text) : n > 1 ? `${n}곳을 더 채워 주세요.` : n ? miss[0][1] : ''; err.hidden = !err.textContent;
+    const miss = missing(), err = q('[data-err]'), n = miss.length, less = r.short && some ? `배달은 12만원부터입니다. ${won(r.short)} 더 담으시거나 PICK UP으로 바꿔 주세요.` : '';
+    for (const p of root.querySelectorAll('[data-short]')) { p.hidden = !less; p.textContent = less; }
+    for (const p of root.querySelectorAll('.field>p[id^=e-],#e-receive,#e-way')) { const k = p.id.slice(2); if (k === 'coupon') continue; const m = tried && miss.find(x => x[2] === k); p.hidden = !m; p.textContent = m ? m[1] : ''; q(`#g-${k}`)?.setAttribute('aria-invalid', String(!!m)); }
+    err.textContent = !tried ? '' : !draft.way ? miss[0][1] : r.problems.length ? (less || r.problems[0].text) : n > 1 ? `${n}곳을 더 채워 주세요.` : n ? miss[0][1] : ''; err.hidden = !err.textContent;
     stash({ ...draft, page: undefined });
     return { r, ok: !r.problems.length && !miss.length };
   }
   async function submit(e) {
     e.preventDefault(); tried = true; const { r, ok } = update(), err = $$(root, '[data-err]');
-    if (!ok) { const m = missing()[0], code = r.problems[0]?.code, to = $$(root, code ? (code === 'delivery' ? '.ways' : code === 'empty' ? draft.mode === 'set' ? '#sets' : '#menu' : code === 'far' ? '#when' : '#time') : m[2] === 'receive' ? '.recv' : `#g-${m[2]}`); to.scrollIntoView({ block: code && code !== 'delivery' ? 'start' : 'center' }); (to.matches('input') ? to : $$(to, 'button:not(:disabled)'))?.focus({ preventScroll: true }); return; }
+    if (!ok) { const m = missing()[0], code = draft.way && r.problems[0]?.code, to = $$(root, !draft.way ? '#ways' : code ? (code === 'delivery' ? draft.mode === 'set' ? '#sets' : '#menu' : code === 'empty' ? draft.mode === 'set' ? '#sets' : '#menu' : code === 'far' ? '#when' : '#time') : m[2] === 'receive' ? '.recv' : `#g-${m[2]}`); to.scrollIntoView({ block: code ? 'start' : 'center' }); (to.matches('input') ? to : $$(to, 'button:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     const btns = root.querySelectorAll('.go'); btns.forEach(b => { b.disabled = true; });
     try { hold(await api.order({ ...draft, addr: place(), coupon: cutOf(r.total) ? draft.cp.code : undefined, memo: [...draft.mine, draft.memo.trim()].filter(Boolean).join(', ').slice(0, 300), token: order?.status === 'inquiry' ? state.token : undefined })); draft.cp = null; stash(null); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
     catch (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'center' }); btns.forEach(b => { b.disabled = false; }); }
@@ -271,8 +304,8 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   root.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset, flip = (a, x) => a.includes(x) ? a.filter(y => y !== x) : [...a, x];
     if (d.k && d.d) { draft.qty[d.k] = clamp((draft.qty[d.k] || 0) + Number(d.d)); if (!d.k.includes('-')) draft.each = false; }
-    else if (d.set) pickSet(d.set); else if (d.treat) { draft.kit.dessert = { [d.treat]: 1 }; fillKit(); } else if (d.mx) mixTo(d.mx, mixAt(d.mx) + Number(d.by));
-    else if (d.do === 'tune') { draft.mode = 'menu'; draft.kit = null; draft.warm = {}; if (!lines().length) people(draft.people || 1, true); drinks(); update(); $$(root, '#menu').scrollIntoView({ block: 'start' }); $$(root, '#menu button').focus({ preventScroll: true }); return; }
+    else if (d.set) { pickSet(d.set); $$(root, SET_DRINKS.includes(d.set) ? `[data-set="${d.set}"]` : '[data-do=more]')?.focus({ preventScroll: true }); } else if (d.treat) { draft.kit.dessert = { [d.treat]: 1 }; fillKit(); } else if (d.mx) mixTo(d.mx, mixAt(d.mx) + Number(d.by));
+    else if (d.mode) { mode(d.mode); $$(root, `[data-mode="${d.mode}"]`)?.focus({ preventScroll: true }); } else if (d.do === 'more') draft.more = !draft.more;
     else if (d.p) people(Math.max(1, (draft.people || 0) + Number(d.p))); else if (d.n) people(d.n);
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     else if (d.day) { draft.dated = true; pickDay(d.day); } else if (d.time) draft.time = d.time; else if (d.hour) pickHour(d.hour);
