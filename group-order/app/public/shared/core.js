@@ -10,7 +10,7 @@ export const STATUS = {
 export const PROOFS = ['카드 영수증', '현금영수증', '세금계산서', '필요 없음'];
 // 현금영수증과 세금계산서는 계좌이체로 결제했을 때만 발행합니다. 카드로 결제하면 카드 영수증이 대신합니다.
 export const byHand = o => ['현금영수증', '세금계산서'].includes(o.proof) && !o.payment?.method?.startsWith('카드');
-// 결제창 한도를 넘어 매장이 직접 결제받을 때의 방법
+// 매장이 직접 결제받을 때의 방법
 export const HAND_PAID = ['계좌 입금', '카드 (매장 결제)'];
 export const LIVE = ['paid', 'making', 'ready', 'out'];
 export const FAQ = {
@@ -43,6 +43,8 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const find = id => store.get(id) || stop('주문을 찾을 수 없습니다.', 404);
   const mine = t => (typeof t === 'string' && store.byToken(t)) || stop('주문을 찾을 수 없습니다.', 404);
   const when = o => at(o.date, o.time);
+  // 매장이 직접 결제받는 주문. 결제창 한도를 넘거나, 온라인 결제를 아직 연결하지 않았을 때입니다. 한번 그렇게 안내한 주문은 나중에 결제를 연결해도 바뀌지 않습니다.
+  const direct = o => !!(o.direct || pay.off || byShop(o.total));
   const add = (o, from, t) => { o.messages.push({ from, text: t, at: now() }); };
   const tell = (o, t) => { add(o, 'system', t); store.save(o); emit(o, t); };
   const need = (o, ...s) => s.includes(o.status) || stop(`지금은 '${STATUS[o.status]}' 상태라 할 수 없습니다.`, 409);
@@ -68,9 +70,13 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   // 결제사나 문자 서비스의 답을 기다리는 사이에 오간 대화를 덮어쓰지 않도록 다시 읽습니다.
   const catchUp = o => { const n = store.get(o.id); for (const k of ['messages', 'seenGuest', 'seenShop', 'reply']) if (n?.[k] !== undefined) o[k] = n[k]; return o; };
   const askPay = o => { o.status = 'pay';
-    if (byShop(o.total)) { // 결제창으로 받을 수 없는 금액. 마감에 저절로 닫히지 않게 받기 한 시간 전까지 두고, 화면을 닫은 손님께는 매장의 답이 있다고 알립니다.
-      o.deadline = when(o) - HOUR; delete o.note; if (notify) o.reply = { n: o.messages.length + 1, at: now(), tries: 0, next: now() + MINUTE };
-      return tell(o, `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}은 화면에서 한 번에 결제하실 수 있는 금액을 넘어, 결제 방법을 매장에서 따로 알려 드리겠습니다.`);
+    delete o.closeAt;
+    if (direct(o)) { // 돈을 받고도 매장이 누르지 않아 저절로 닫히는 일이 없게, 손님께 알린 마감이 지나도 받기 한 시간 전까지는 둡니다.
+      const total = `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}`; o.direct = true; o.closeAt = when(o) - HOUR;
+      if (settings().payInfo) { o.deadline = Math.min(o.deadline, o.closeAt); plan(o, 'ok'); return tell(o, `${total}을 ${say(o.deadline)}까지 결제해 주세요. 결제 방법은 이 화면에 적어 두었습니다.`); }
+      // 적어 둔 결제 안내가 없으면, 화면을 닫은 손님께는 매장의 답이 있다고 알립니다.
+      o.deadline = o.closeAt; delete o.note; if (notify) o.reply = { n: o.messages.length + 1, at: now(), tries: 0, next: now() + MINUTE };
+      return tell(o, `${total}은 결제 방법을 매장에서 따로 알려 드리겠습니다.`);
     }
     plan(o, 'ok'); tell(o, `주문이 확정되었습니다. ${say(when(o))}에 맞춰 준비하겠습니다. 총 ${won(o.total)}을 ${say(o.deadline)}까지 결제해 주세요.`); };
 
@@ -155,8 +161,9 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       const o = store.get(String(id ?? '').replace(/\s/g, '').toUpperCase()), d = v => String(v ?? '').replace(/\D/g, '');
       return o && o.phone && o.status !== 'inquiry' && d(o.phone) === d(phone) ? o : stop('주문 번호와 휴대전화 번호를 다시 확인해 주세요.', 404);
     },
-    toPay(token, method) { const o = mine(token); need(o, 'pay'); settled(o); if (byShop(o.total)) stop(`${won(payMax())}이 넘는 주문은 매장에서 결제 방법을 따로 알려 드립니다. 채팅이나 전화로 문의해 주세요.`); if (method === 'CARD' && !waysFor(o.total).includes('CARD')) stop(`카드로는 한 번에 ${won(RULES.cardMax)}까지 결제하실 수 있습니다. 계좌이체로 결제해 주세요.`); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
+    toPay(token, method) { const o = mine(token); need(o, 'pay'); settled(o); if (direct(o)) stop('이 주문의 결제 방법은 매장에서 따로 알려 드립니다. 채팅이나 전화로 문의해 주세요.'); if (method === 'CARD' && !waysFor(o.total).includes('CARD')) stop(`카드로는 한 번에 ${won(RULES.cardMax)}까지 결제하실 수 있습니다. 계좌이체로 결제해 주세요.`); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
     see(token) { const o = mine(token); if (o.seenGuest !== o.messages.length) { o.seenGuest = o.messages.length; store.save(o); emit(o); } return o; },
+    peek: token => mine(token), // 읽은 것으로 적지 않고 상태만
     quote: token => quote(mine(token)),
     coupon: code => { const { c } = coupon(code); return { code: c.code, amount: c.amount, min: c.min, until: c.until }; },
     review(token, input) {
@@ -253,8 +260,8 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
         if (w.to) o.status = w.to; else if (o.payment.refunded === o.payment.amount && o.status !== 'done') o.status = 'cancelled';
         plan(o, 'refund', w.reason, w.amount);
         tell(o, `${won(w.amount)}을 환불했습니다.${w.to === 'cancelled' ? ' 주문은 취소되었습니다.' : ''}`);
-      } else if (action === 'paidself') { // 결제창 한도를 넘는 주문. 매장이 돈을 받은 뒤 적습니다.
-        need(o, 'pay'); if (!byShop(o.total)) stop('이 주문은 손님이 화면에서 결제하실 수 있습니다.', 409);
+      } else if (action === 'paidself') { // 매장이 직접 돈을 받은 뒤 적습니다.
+        need(o, 'pay'); if (!direct(o)) stop('이 주문은 손님이 화면에서 결제하실 수 있습니다.', 409);
         if (!HAND_PAID.includes(arg.method)) stop('받으신 방법을 골라 주세요.');
         return record(o, `${pay.trial ? 'demo' : 'direct'}-${o.id}`, { method: arg.method, direct: true });
       } else if (action === 'ack') { if (!o.gone) stop('확인할 취소가 없습니다.', 409); delete o.gone; store.save(o); emit(o);
@@ -300,7 +307,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     const t = now();
     for (const o of store.all()) {
       if (locks.has(o.id)) continue;
-      if (o.status === 'pay' && !o.hold && t > o.deadline) { o.status = 'expired'; plan(o, 'no', '결제 마감까지 결제가 확인되지 않았습니다.'); tell(o, '결제 시한이 지나 주문이 취소되었습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
+      if (o.status === 'pay' && !o.hold && t > (o.closeAt || o.deadline)) { o.status = 'expired'; plan(o, 'no', '결제 마감까지 결제가 확인되지 않았습니다.'); tell(o, '결제 시한이 지나 주문이 취소되었습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
       if (o.status === 'review' && t > when(o) - HOUR) { o.status = 'cancelled'; plan(o, 'no', '매장에서 제때 확인하지 못했습니다. 죄송합니다.'); tell(o, '매장에서 제때 확인하지 못해 주문을 받지 못했습니다. 죄송합니다. 시간을 바꿔 다시 주문하시거나 070-7717-0613으로 전화해 주세요.'); }
       if (o.status === 'review' && t > when(o) - 2 * HOUR && notify?.shops && o.alert?.kind !== 'late') { ring(o, 'late'); store.save(o); } // 자동으로 닫히기 한 시간 전에 한 번 더
       if (o.status === 'ready' && o.way === 'pickup' && !o.reminded && t >= when(o) + 10 * MINUTE) { o.reminded = true; tell(o, `주문하신 메뉴가 준비되어 있습니다. ${say(noShowAt(o))}까지 보관합니다. 늦으시면 이곳에 알려 주세요.`); }
@@ -308,6 +315,6 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     }
   }
   // 손님에게 보내도 되는 값만 고릅니다.
-  const forGuest = o => { const { why, seenShop, proofDone, pos: _, note, reply, alert, gone, payment, hold, owed, ...x } = o; return { ...x, checking: !!hold, payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
+  const forGuest = o => { const { why, seenShop, proofDone, pos: _, note, reply, alert, gone, payment, hold, owed, closeAt, ...x } = o; return { ...x, checking: !!hold, ...(o.status === 'pay' && o.direct && { payInfo: settings().payInfo }), payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
   return { guest, shop, confirmPayment, tick, quote, noShowAt, forGuest };
 }

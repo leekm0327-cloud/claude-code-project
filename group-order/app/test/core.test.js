@@ -8,7 +8,7 @@ const WED = '2027-01-13', TUE = '2027-01-12';
 function setup(clock = at(WED, '08:00'), more = {}) {
   const m = new Map(), refunds = [], env = { t: clock, fail: false }; let n = 0;
   const store = { get: i => structuredClone(m.get(i)), byToken: t => structuredClone([...m.values()].find(o => o.token === t)), byCoupon: c => structuredClone([...m.values()].find(o => o.review?.coupon?.code === c)), save: o => m.set(o.id, structuredClone(o)), all: () => [...m.values()].map(o => structuredClone(o)) };
-  const pay = { refund: async (o, amount) => { await 0; if (env.fail) throw new Error('은행 오류'); refunds.push(amount); } };
+  const pay = { off: more.off, refund: async (o, amount) => { await 0; if (env.fail) throw new Error('은행 오류'); refunds.push(amount); } };
   const core = createCore({ ...more, store, pay, now: () => env.t, newId: () => `id${++n}`, newToken: () => `tok${n}`, newCode: () => `CODE${++n}` });
   const input = (x = {}) => ({ way: 'pickup', date: WED, time: '15:00', qty: { 'ame-ice-cotton': 20 }, name: '홍길동', phone: '010-0000-0000', proof: '카드 영수증', ...x });
   const ok = async x => core.shop.act(core.guest.order(input(x)).id, 'approve'); // 접수하고 매장이 확정까지
@@ -142,3 +142,11 @@ test('결제창 한도를 모두 넘는 주문은 매장이 직접 받고 기록
 test('직접 결제받을 주문은 결제하라는 알림 대신 매장의 답이 있다고 알린다', async () => {
   const sent = [], s = setup(undefined, { notify: { send: async k => { sent.push(k); return { by: '알림톡' }; } } }), o = await s.ok({ date: '2027-01-15', qty: { 'ame-ice-cotton': 401 } });
   await wait(); a.deepEqual(sent, []); s.env.t += 60000; s.core.tick(); await wait(); a.deepEqual(sent, ['say']); a.equal(s.store.get(o.id).status, 'pay'); });
+test('온라인 결제가 없으면 모든 주문을 매장이 직접 결제받는다', async () => {
+  const sent = [], set = { v: tidySettings({ payInfo: ' 예시은행 000 니트커피 \n입금자는 주문하신 성함으로 ' }) }, s = setup(undefined, { off: true, settings: () => set.v, notify: { send: async k => { sent.push(k); return { by: '알림톡' }; } } });
+  const o = await s.ok(); await wait(); a.deepEqual(sent, ['ok']); a.equal(o.direct, true); a.equal(o.deadline, at(WED, '12:00')); a.match(o.messages.at(-1).text, /오후 12시|낮 12시/); a.throws(() => s.core.guest.toPay(o.token, 'CARD'), /따로 알려/);
+  a.equal(s.core.forGuest(o).payInfo, '예시은행 000 니트커피 \n입금자는 주문하신 성함으로'); a.equal(s.core.forGuest(o).closeAt, undefined);
+  s.env.t = at(WED, '13:59'); s.core.tick(); a.equal(s.store.get(o.id).status, 'pay'); // 마감이 지나도 매장이 누를 수 있게 둡니다.
+  const p = await s.core.shop.act(o.id, 'paidself', { method: '계좌 입금' }); a.equal(p.status, 'paid'); a.equal(s.core.forGuest(p).payInfo, undefined);
+  s.env.t = at(WED, '08:00'); set.v = tidySettings(); const q = await s.ok(); a.equal(q.deadline, at(WED, '14:00')); a.match(q.messages.at(-1).text, /따로 알려/); s.env.t = at(WED, '14:00') + 1; s.core.tick(); a.equal(s.store.get(q.id).status, 'expired');
+  a.match(settingsProblem({ ...DEFAULTS, payInfo: 'ㄱ'.repeat(301) }), /300자/); });
