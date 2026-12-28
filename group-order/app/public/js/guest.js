@@ -164,7 +164,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   const beanCost = b => set.beans[b.id].extra ? `+${won(set.beans[b.id].extra)}` : '';
   // 원두 고르기: 제목 줄에 나누는 버튼을, 그 아래에 이름과 맛이 보이는 칸을 둡니다.
   const beanBox = (head, link, body, attr = '') => `<div class="pick" ${attr}>${head ? `<div class="hd"><b>${head}</b>${link}</div>` : ''}${body}</div>`;
-  const beanTiles = (name, on, tile) => `<div class="tiles" role="group" aria-label="${name} 원두">${on.map(b => `<button type="button" ${tile(b)}><b>${b.short}</b><span>${b.taste}</span>${beanCost(b) ? `<span>${beanCost(b)}</span>` : ''}</button>`).join('')}</div>`;
+  const beanTiles = (name, on, tile) => `<div class="tiles" role="group" aria-label="${name} 원두">${on.map(b => `<button type="button" ${tile(b)}><b>${b.short}</b>${b.taste ? `<span>${b.taste}</span>` : ''}${beanCost(b) ? `<span>${beanCost(b)}</span>` : ''}</button>`).join('')}</div>`;
   const mixer = (key, label, name) => `<div class="st on" data-mix="${key}"><span>${label}</span><button type="button" data-mx="${key}" data-by="-1" aria-label="${name} 하나 빼기">−</button><input id="x-${key.replace(/[:/]/g, '-')}" data-mx="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-mx="${key}" data-by="1" aria-label="${name} 하나 더하기">+</button></div>`;
   function sets() {
     const l = kitList(); if (!canSet()) return; const row = (name, id, list) => `<div class="mi" data-row="${id}"><div class="nm">${name}</div><div class="tp">${list.map(x => mixer(...x)).join('')}</div></div>`;
@@ -193,7 +193,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     if (!k) return;
     q('[data-kitsum]').innerHTML = `<b>1인 세트 ${draft.people || 1}명분을 담았습니다.</b>`;
     for (const e of root.querySelectorAll('[data-cup]')) { const n = d[e.dataset.cup] || 0; e.hidden = !n; $$(e, '[data-n]').textContent = `${n}잔`;
-      const id = e.dataset.cup; for (const x of e.querySelectorAll('[data-brewed]')) x.textContent = tempsOf(named(id)).filter(t => draft.qty[`${id}-${t}-${x.dataset.brewed}`]).map(t => `${TEMPS[t]} ${draft.qty[`${id}-${t}-${x.dataset.brewed}`]}`).join(', ') || BEANS.find(b => b.id === x.dataset.brewed).taste; }
+      const id = e.dataset.cup; for (const x of e.querySelectorAll('[data-brewed]')) x.textContent = tempsOf(named(id)).filter(t => draft.qty[`${id}-${t}-${x.dataset.brewed}`]).map(t => `${TEMPS[t]} ${draft.qty[`${id}-${t}-${x.dataset.brewed}`]}`).join(', ') || BEANS.find(b => b.id === x.dataset.brewed).taste || ''; }
     for (const e of root.querySelectorAll('[data-mix]')) { const i = $$(e, 'input'); if (i !== document.activeElement) i.value = mixAt(e.dataset.mix); }
   }
   const stepper = (key, label, name) => `<div class="st" data-st="${key}">${label ? `<span>${label}</span>` : ''}<button type="button" data-k="${key}" data-d="-1" aria-label="${name} 하나 빼기">−</button><input id="g-${key}" data-k="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-k="${key}" data-d="1" aria-label="${name} 하나 더하기">+</button></div>`;

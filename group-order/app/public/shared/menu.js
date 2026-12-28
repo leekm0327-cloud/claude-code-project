@@ -38,11 +38,11 @@ export function share(parts, n) {
 }
 export const TEMPS = { hot: 'HOT', ice: 'ICE' };
 export const tempsOf = m => Object.keys(TEMPS).filter(t => !m.temps || m.temps.includes(t));
-// 이름과 설명은 공식몰을 따랐습니다.
+// 이름은 공식몰을 따랐고, 맛 설명은 매장에서 정한 말입니다.
 export const BEANS = [
-  { id: 'cotton', name: '코튼 블렌드', short: '코튼', note: '고소한 견과류, 균형 잡힌 단맛', taste: '견과류, 단맛' },
-  { id: 'silk', name: '실크 블렌드', short: '실크', note: '열대과일, 과즙의 단맛', taste: '열대과일, 과즙' },
-  { id: 'decaf', name: '디카페인', short: '디카페인', note: '비스킷, 캐러멜, 흑설탕', taste: '캐러멜, 흑설탕' },
+  { id: 'cotton', name: '코튼 블렌드', short: '코튼', taste: '견과류, 단맛' },
+  { id: 'silk', name: '실크 블렌드', short: '실크', taste: '과일 산미' },
+  { id: 'decaf', name: '디카페인', short: '디카페인' },
 ];
 // 매장 화면의 설정에서 바꾸는 값. receive(받는 모습)는 포장과 배달 방법을 정한 뒤 채웁니다.
 export const DEFAULTS = {
