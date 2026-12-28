@@ -29,7 +29,8 @@ export class Stop extends Error { constructor(m, status = 400) { super(m); this.
 const stop = (m, s) => { throw new Stop(m, s); };
 const text = (v, max, name) => { const s = String(v ?? '').trim(); if (s.length > max) stop(`${name}은 ${max}자까지 적으실 수 있습니다.`); return s; };
 
-export const isTrial = o => !!o.payment?.ref?.startsWith('demo-');
+// 12월 27일 이전 체험 주문에는 ref가 없어 key도 함께 봅니다.
+export const isTrial = o => [o.payment?.ref, o.payment?.key].some(k => String(k || '').startsWith('demo-'));
 export function createCore({ store, pay, pos = null, notify = null, settings = () => tidySettings(), emit = () => {}, now = Date.now, newId, newToken, newCode }) {
   // 결제와 취소가 겹쳐 두 번 처리되지 않도록 주문마다 한 번에 하나씩만 실행합니다.
   const locks = new Map();

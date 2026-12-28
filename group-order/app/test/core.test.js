@@ -70,6 +70,9 @@ test('토스 포스: 받는 날 문 여는 시간에 한 번만 보내고, 실�
 test('토스 포스: 체험 결제 주문은 저절로 들어가지 않고, 매장이 눌러야 들어간다', async () => {
   let n = 0; const s = setup(undefined, { pos: { send: async () => { n++; return 5; }, cancel: async () => {} } }), o = await s.ok(); await s.core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' }));
   await wait(); s.env.t += 3600000; s.core.tick(); await wait(); a.equal(n, 0); await s.core.shop.act(o.id, 'pos'); await s.core.shop.act(o.id, 'pos'); a.equal(n, 1); a.equal(s.store.get(o.id).pos.id, '5'); });
+test('토스 포스: 결제 번호만 남은 예전 체험 주문도 저절로 들어가지 않는다', async () => {
+  let n = 0; const s = setup(at(TUE, '09:00'), { pos: { send: async () => { n++; return 5; }, cancel: async () => {} } }), o = await s.ok(); await s.core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' }));
+  const old = s.store.get(o.id); delete old.payment.ref; s.store.save(old); s.env.t = at(WED, '07:00'); s.core.tick(); await wait(); a.equal(n, 0); });
 
 const done = async (s, x) => { const o = await s.paid(x); for (const k of ['make', 'ready', 'done']) await s.core.shop.act(o.id, k); return o; };
 const good = { stars: 2, text: '따뜻하게 잘 도착했습니다.' };

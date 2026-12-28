@@ -56,7 +56,8 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
       }
     },
     async cancel(o, now) {
-      const list = await call('GET', `/payment/payments/by-order-id?orderId=${encodeURIComponent(o.pos.id)}`);
+      // 체험 주문은 결제 기록 없이 넣어서, 결제를 찾으면 토스가 403으로 거절합니다.
+      const list = isTrial(o) ? [] : await call('GET', `/payment/payments/by-order-id?orderId=${encodeURIComponent(o.pos.id)}`);
       for (const p of list) if (!p.cancelledAt) await call('POST', `/payment/payments/${encodeURIComponent(p.id)}/cancel`, { cancelledAt: new Date(now).toISOString() });
       const cur = await byKey(o.id); if (cur.orderState !== 'CANCELLED') await call('POST', `/order/orders/${encodeURIComponent(o.pos.id)}/cancel?printOrderSheet=true`, { cancelledReason: '단체주문 취소' });
     },
