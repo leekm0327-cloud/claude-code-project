@@ -3,9 +3,9 @@
 import math,os,random,re,segno
 import numpy as np
 from PIL import Image
-from shapely.geometry import Polygon,Point,LineString
+from shapely.geometry import Polygon,Point,LineString,MultiPoint
 from shapely.ops import unary_union as U
-from shapely.affinity import affine_transform
+from shapely.affinity import affine_transform,rotate,scale,translate
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); O=R+'/build/card/'; os.makedirs(O,exist_ok=True)
 RED,KRAFT='#B3121D','#D9CBA6'
 LP=open(R+'/assets/logo.path').read()
@@ -88,13 +88,27 @@ def tart(x,y,r,kind='pecan',rot=0,sy=1,lw=.8):
     if kind=='corn': o+=P(ripple(.68,10,.05,.5),.01,K,'none')+'<g transform="rotate(32)">'+''.join(f'<rect x="{-.5+.2*i+.02}" y="{-.36+.18*j}" width=".16" height=".14" rx=".05" fill="{S if (i*3+j*5)%7<3 else K}" stroke-width=".035"/>' for i in range(5) for j in range(4))+'</g>'
     if kind=='choc': o+=P('M-.4 -.22Q0 -.5 .38 -.3M-.5 .1Q-.4 .4 -.1 .5',.03,'none',K)
     return f'<!--t--><g transform="translate({x} {y}) scale({r} {r*sy}) rotate({rot})">{o}</g><!--/t-->'
-def fin(x,y,w,h,rot=0,kind='plain'):
-    o=P(f'M{-w*.42} {-h*.48}Q0 {-h*.53} {w*.42} {-h*.48}Q{w*.5} {-h*.46} {w*.49} {-h*.36}L{w*.5} {h*.38}Q{w*.5} {h*.48} {w*.4} {h*.49}Q0 {h*.52} {-w*.4} {h*.49}Q{-w*.5} {h*.48} {-w*.5} {h*.38}L{-w*.49} {-h*.36}Q{-w*.5} {-h*.46} {-w*.42} {-h*.48}Z',.8,S if kind!='plain' else K)
-    if kind=='plain': o+=P(f'M{-w*.05} {-h*.3}Q{w*.26} {-h*.1} {w*.12} {h*.24}Q{w*.02} {h*.34} {-w*.12} {h*.26}Q{-w*.26} {-h*.06} {-w*.05} {-h*.3}Z',.45)+P(f'M{-w*.02} {-h*.2}Q{w*.1} 0 0 {h*.18}',.9)+P(f'M{-w*.36} {-h*.36}V{h*.34}M{w*.36} {-h*.36}V{h*.36}',.28)
-    else:
-        rnd=random.Random(5)
-        for i in range(int(w*h/9)): o+=f'<circle cx="{rnd.uniform(-w*.38,w*.38):.2f}" cy="{rnd.uniform(-h*.42,h*.42):.2f}" r="{rnd.uniform(.35,.75):.2f}" fill="{K}" stroke="none"/>'
-    return f'<g transform="translate({x} {y}) rotate({rot})">{o}</g>'
+def finshape(w,h): # 모서리만 살짝 둥근 긴 직사각형
+    return blob_rect(w,h,min(w,h)*.1)
+def blob_rect(w,h,r): return Polygon([(-w/2+r,-h/2+r),(w/2-r,-h/2+r),(w/2-r,h/2-r),(-w/2+r,h/2-r)]).buffer(r)
+def crumb(w,h,kind): # 윗면: 플레인은 가운데가 밝게 부풀어 갈라지고, 다른 하나는 견과와 과일 조각
+    rnd=random.Random(11); o=''; q=min(1,w/9)
+    if kind=='plain':
+        o+=shp(Polygon([((.25+.025*np.sin(3*t+1))*w*np.cos(t),(.36+.02*np.sin(2*t))*h*np.sin(t)) for t in np.linspace(0,6.283,60)[:-1]]),0,K,'none')
+        o+=curve([(-.03*w,-.25*h),(.05*w,-.14*h),(-.04*w,-.03*h),(.06*w,.1*h),(0,.25*h)],.7*q)+curve([(.05*w,-.14*h),(.13*w,-.08*h)],.4*q)+curve([(-.04*w,-.03*h),(-.12*w,.05*h)],.4*q)
+        for _ in range(int(w*h/4)):
+            a,b=rnd.uniform(-.43,.43),rnd.uniform(-.46,.46)
+            if abs(a)>.29 or abs(b)>.4: o+=f'<circle cx="{a*w:.2f}" cy="{b*h:.2f}" r=".2" fill="{S}" stroke="none"/>'
+        return o
+    put=[]
+    for _ in range(600):
+        r=rnd.uniform(.5,1.35)*q; x,y=rnd.uniform(-w*.44+r,w*.44-r),rnd.uniform(-h*.47+r,h*.47-r)
+        if any((x-a)**2+(y-b)**2<(r+e+.25)**2 for a,b,e in put): continue
+        put.append((x,y,r)); t=rnd.uniform(0,6.3); z=rnd.choice((3,4,5)); st=rnd.uniform(.6,1)
+        g=rotate(Polygon([(x+r*np.cos(6.283*m/z+rnd.uniform(-.3,.3)),y+st*r*np.sin(6.283*m/z+rnd.uniform(-.3,.3))) for m in range(z)]),t*57,origin=(x,y)).buffer(.16)
+        o+=shp(g,.28,K if rnd.random()<.58 else S)
+    return o
+def fin(x,y,w,h,rot=0,kind='plain'): return f'<g transform="translate({x} {y}) rotate({rot})">{shp(finshape(w,h),.8,TONE)}{crumb(w,h,kind)}</g>'
 def iced(x,y,w,h,kind='latte'): # 바닥 y+h
     k=w*.13; X=lambda t:k*t   # t: 위에서 아래 0..1
     L=lambda t:x+k*t; R=lambda t:x+w-k*t; Y=lambda t:y+h*t
@@ -129,17 +143,27 @@ def loads_back():
     c=hot(55.6,194,15.4,28,.29)+iced(73.4,192.4,13,26,'latte')+P('M70 213V188Q70 182.6 72 182.6T74 188V213',.9,K)+sleeve4(53.6,209,37,14)
     b=windowbox(116.4,182,37,38)+tart(127.4,206.6,8.6,'egg')+tart(143.4,206.6,8.6,'pecan',10)
     return c+b
-def latte(x,y,r,sy=.5):
+def latte(x,y,r,sy=.56):
     t=lambda b:f'<g transform="translate({x} {y}) scale(1 {sy})">{b}</g>'
     o=ell(x,y+r*.62,r*1.55,r*1.55*sy,.9)+ell(x,y+r*.6,r*.95,r*.95*sy,.35)
     o+=P(f'M{x+r*.86} {y+r*.12}C{x+r*1.6} {y-r*.1} {x+r*1.5} {y+r*.62} {x+r*.7} {y+r*.5}',1.5)+P(f'M{x-r} {y}C{x-r} {y+r*.55} {x-r*.6} {y+r*.86} {x-r*.42} {y+r*.9}H{x+r*.42}C{x+r*.6} {y+r*.86} {x+r} {y+r*.55} {x+r} {y}Z',.9,K)
     o+=ell(x,y,r,r*sy,.9)+ell(x,y,r*.86,r*.86*sy,.4,S)
-    lv=''.join(P(f'M0 {r*(.42-.24*i):.2f}C{r*(.62-.09*i):.2f} {r*(.3-.24*i):.2f} {r*(.6-.09*i):.2f} {r*(-.06-.2*i):.2f} {r*(.4-.07*i):.2f} {r*(-.02-.2*i):.2f}M0 {r*(.42-.24*i):.2f}C{-r*(.62-.09*i):.2f} {r*(.3-.24*i):.2f} {-r*(.6-.09*i):.2f} {r*(-.06-.2*i):.2f} {-r*(.4-.07*i):.2f} {r*(-.02-.2*i):.2f}',r*.1,s=K) for i in range(4))+P(f'M0 {r*.66}V{-r*.62}',r*.07,s=K)
+    def wing(w,b,tip,th): # 가운데가 아래로 뾰족하고 양끝이 가늘게 감기는 한 겹
+        p=lambda x,y:f'{x*r:.2f} {y*r:.2f}'; m=b*.45+tip*.55
+        return f'<path d="M{p(0,b)}C{p(w*.5,b-.05)} {p(w*1.16,m+.06)} {p(w*.86,tip)}C{p(w*.92,m)} {p(w*.42,b-th*1.02)} {p(0,b-th*.8)}C{p(-w*.42,b-th*1.02)} {p(-w*.92,m)} {p(-w*.86,tip)}C{p(-w*1.16,m+.06)} {p(-w*.5,b-.05)} {p(0,b)}Z" fill="{K}" stroke="none"/>'
+    lv=wing(.78,.76,-.3,.27)+wing(.6,.46,-.36,.26)+wing(.42,.17,-.42,.22)
+    lv+=f'<path d="M0 {-.05*r:.2f}C{.12*r:.2f} {-.16*r:.2f} {.3*r:.2f} {-.3*r:.2f} {.25*r:.2f} {-.5*r:.2f}C{.21*r:.2f} {-.66*r:.2f} {.05*r:.2f} {-.64*r:.2f} 0 {-.5*r:.2f}C{-.05*r:.2f} {-.64*r:.2f} {-.21*r:.2f} {-.66*r:.2f} {-.25*r:.2f} {-.5*r:.2f}C{-.3*r:.2f} {-.3*r:.2f} {-.12*r:.2f} {-.16*r:.2f} 0 {-.05*r:.2f}Z" fill="{K}" stroke="none"/>'
     return o+t(lv)
 def plate(x,y,r,sy=.5): return ell(x,y,r,r*sy,.9)+ell(x,y+.3,r*.74,r*.74*sy,.35)
 def ptart(x,y,r,k,rot=0,sy=.55): # 두께가 있는 타르트
     return ''.join(f'<g transform="translate({x} {y-i}) scale({r} {r*sy})">{P(ripple(.93+.02*i,10,.06),.5/r,K)}</g>' for i in range(0,4))+tart(x,y-4,r,k,rot,sy)
-def pfin(x,y,w,h,kind,rot=62,sy=.6): return ''.join(f'<g transform="translate({x} {y-i*1.0}) scale(1 {sy})">{fin(0,0,w,h,rot,kind if i==3 else "plain")}</g>' for i in range(4))
+def pfin(x,y,w,h,kind,rot=62,sy=.6,t=3): # 비스듬히 본 한 덩어리, 옆면은 짙게
+    top=scale(rotate(finshape(w,h),rot,origin=(0,0)),1,sy,origin=(0,0))
+    bot=translate(top,0,t)
+    body=MultiPoint(list(top.exterior.coords)+list(bot.exterior.coords)).convex_hull
+    side=body.difference(top).buffer(-.75); rnd=random.Random(4); b=body.bounds # 옆면은 구운 결만 점으로
+    dots=''.join(f'<circle cx="{p.x:.2f}" cy="{p.y:.2f}" r=".22" fill="{S}" stroke="none"/>' for p in (Point(rnd.uniform(b[0],b[2]),rnd.uniform(b[1],b[3])) for _ in range(110)) if side.contains(p))
+    return G(x,y-t/2,1,shp(body,.9,TONE)+dots+shp(top,.7,TONE)+f'<g transform="scale(1 {sy}) rotate({rot})">{crumb(w,h,kind)}</g>')
 
 # ---------- 사람
 # ===== 옆모습
@@ -306,7 +330,7 @@ def my_head(x,y,k=1):
     face=Polygon(np.r_[cr([(4.5,-9.6),(7.6,-6.6),(8.3,-2.6)]),[(8.2,-1.6)],cr([(8.4,-.9),(10.5,2.6),(10,3.6),(8.7,3.8)]),[(9.4,5.3),(8.7,6),(9.1,7.2)],cr([(8.5,8),(8.4,10),(6.4,11.3),(2.6,10.4),(-1.6,7.4),(-4,4),(-6,-2),(-3,-9)])]).buffer(0)
     hair=blob([(8.9,-3.6),(9.9,-6.4),(9.2,-10.6),(5,-14),(-1.6,-14.6),(-7.8,-12),(-10.6,-6),(-10,-.2),(-8.2,3.8),(-6,6),(-4.8,3),(-4,-.6),(-2.4,-2.6),(-.8,-1.2),(0,1),(.9,-1.8),(2.2,-4.6),(4.4,-3.8),(5.4,-5),(7.2,-3.4)])
     o=shp(tube([(-3,4,9),(-3.4,12,9.2),(-3.6,20,11)]),.8)+shp(face,.8)+shp(hair,.6,S)+shp(blob([(-3,-.6),(-.8,-1.4),(0,.6),(-1.4,3.2),(-3,2.6)]),.6)
-    o+=curve([(4.4,-2.6),(5.8,-3.1),(7.2,-2.8)],.55)+curve([(4.3,.1),(5.7,-.7),(7,.1)],.6)+P('M9 5.9Q7.4 6.4 5.7 4.8Q6.3 7.3 8.9 7Z',.42)+curve([(5.1,3.5),(5,4.3),(5.5,4.9)],.35)
+    o+=curve([(4.4,-2.6),(5.8,-3.1),(7.2,-2.8)],.55)+curve([(4.3,.1),(5.7,-.7),(7,.1)],.6)+P('M9 6.1Q7.7 6.5 6.7 5.6',.5)
     o+=curve([(8,-5.4),(7,-9.4),(2.6,-12.2)],.4,K)+curve([(4.6,-5.6),(3.4,-8.8),(-.8,-11)],.4,K)+curve([(.6,-5),(-1.4,-8),(-5,-9)],.4,K)+curve([(-8.4,-5),(-6.8,-2),(-6.8,1.6)],.35,K)
     return G(x,y,k,o)
 def me_side():
@@ -385,7 +409,7 @@ def table():
     top=P('M12 188H196L230 256H-22Z',1.1,K)
     it=plate(150,206,18)+ptart(150,206,12.4,'pecan')+latte(60,203,11)
     it+=iced(85,187.4,17.6,29.4,'latte')+hot(107,196.4,21)
-    it+=plate(48,237,22)+pfin(41,238,10,22,'plain')+pfin(56,237,10,22,'nut')
+    it+=plate(48,237,22)+pfin(44.4,232.4,9.8,23,'plain')+pfin(51.8,240.2,9.8,23,'nut')
     it+=latte(158,235,13.6)+plate(106,239,19)+ptart(106,239,13.6,'egg')
     return win+ch+top+it+P('M-4 256H212',1.1)
 
