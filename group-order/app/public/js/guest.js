@@ -5,8 +5,8 @@ import { logoSvg } from './logo.js';
 import { FOOT } from './foot.js';
 import { esc, node, $$, chat, keep, stars, hold as stash, tel, bizNo } from './ui.js';
 
-// 코튼과 실크가 원두 이름인 줄 모르시는 분이 많아, 손님 화면에서는 뒤에 원두를 붙입니다.
-const beanSay = b => b.taste ? `${b.short} 원두` : b.short, josa = w => w.endsWith('원두') ? '로' : '으로';
+// 코튼과 실크가 원두 이름인 줄 모르시는 분이 많아, 손님 화면에서는 코튼 블렌드처럼 다 적습니다.
+const beanSay = b => b.name, josa = w => w.endsWith('블렌드') ? '로' : '으로';
 const lineSay = label => { const b = BEANS.find(x => label.endsWith(`, ${x.short}`)); return b ? label.slice(0, -b.short.length) + beanSay(b) : label; };
 const won = R.won, full = (d, t) => R.say(R.at(d, t));
 const clamp = v => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
@@ -16,7 +16,8 @@ const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '�
 const ASK = { none: { day: '며칠에 필요하신가요', hour: '몇 시에 필요하신가요' }, pickup: { day: '며칠에 가지러 오시나요', hour: '몇 시에 가지러 오시나요' }, delivery: { day: '며칠에 가져다드릴까요', hour: '몇 시에 가져다드릴까요' } };
 
 // 주문은 네 화면으로 나눠 여쭙니다.
-const PAGES = ['받는 방법', '메뉴', '날짜', '정보'];
+// 짧은 제목에만 영어를 쓰고, 질문과 안내와 단추는 한국어로 적습니다.
+const PAGES = ['START', 'MENU', 'DATE', 'INFO'], GROUPS = { 커피: 'COFFEE', 시그니처: 'SIGNATURE', '커피가 아닌 음료': 'NON-COFFEE', 차: 'TEA' };
 
 export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '' } = {}) {
   let order = null, stop = null, talk = null, tried = false, draft = null, depth = 0, set = api.settings();
@@ -102,9 +103,9 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       <section class="first" data-step="1"><h1>어떻게 받으시나요</h1><div class="ways" id="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>PICK UP</b><em>매장에 들러 가져갈게요</em><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>DELIVERY</b><em>제가 있는 곳으로 가져다주세요</em><span>12만원부터, 배달비 없음</span></button></div><p class="bad" id="e-way" hidden></p></section>
       <section id="who" data-step="1"><h2><label for="g-people">몇 분이 드시나요</label></h2><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><span><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}">명</span><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><p class="sub">길게 누르면 빨리 바뀌고, 숫자를 눌러 적어도 됩니다</p></section>
       <section id="sets" class="first" data-step="2" hidden><h2>무엇을 드릴까요</h2><div class="ways" role="group" aria-label="주문 방식" data-modes></div><div class="kit" data-kit>
-        <div class="per"><h3>디저트</h3><div class="chips" role="group" aria-label="한 분에 드릴 디저트 수"><button type="button" data-per="1">한 분에 1개</button><button type="button" data-per="2">한 분에 2개</button></div></div><div class="treats" role="group" aria-label="세트 디저트" data-treats></div>
+        <div class="per"><h3 class="en">DESSERT</h3><div class="chips" role="group" aria-label="한 분에 드릴 디저트 수"><button type="button" data-per="1">한 분에 1개</button><button type="button" data-per="2">한 분에 2개</button></div></div><div class="treats" role="group" aria-label="세트 디저트" data-treats></div>
         <details class="fold" data-mixbox><summary>디저트를 섞어 담기</summary><div data-mixes></div></details>
-        <div class="kit" data-drink-box><h3>음료</h3><div class="fill" data-fill><p aria-live="polite"><b></b><span></span></p><i><u></u></i></div><div class="trio" role="group" aria-label="세트 음료" data-sets></div><div class="chips" role="group" aria-label="다른 음료" data-others></div><div class="kit" data-cups></div></div>
+        <div class="kit" data-drink-box><h3 class="en">DRINK</h3><div class="fill" data-fill><p aria-live="polite"><b></b><span></span></p><i><u></u></i></div><div class="trio" role="group" aria-label="세트 음료" data-sets></div><div class="chips" role="group" aria-label="다른 음료" data-others></div><div class="kit" data-cups></div></div>
         <div class="kit" data-kitend><p data-kitsum aria-live="polite"></p><p class="bad" data-short hidden></p></div><p class="sub">세트는 전날 낮 12시까지 주문하실 수 있습니다. 음료와 디저트는 따로 담아 드립니다.</p></div></section>
       <section id="menu" data-step="2"><h2>어떤 음료를 드릴까요</h2><div class="menu"><div class="fill" data-fill><p aria-live="polite"><b></b><span></span></p><i><u></u></i></div><div data-drinks></div></div></section>
       <section id="sweets" data-step="2"><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><details class="fold" ${sweets() ? 'open' : ''}><summary data-sweetsum></summary><div data-sweets></div></details><p class="bad" data-short hidden></p></section>
@@ -124,7 +125,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
         <div data-addr><div class="join">${f('addr', '배달받으실 주소', `autocomplete="street-address" maxlength="90" ${draft.byHand ? '' : 'readonly placeholder="도로명이나 건물 이름으로 찾기"'}`)}<button type="button" class="alt" data-do="find" ${draft.byHand ? 'hidden' : ''}>주소 찾기</button></div><p class="sub" data-hand role="status" hidden></p><div data-finder hidden><div data-kakao></div><button type="button" class="link" data-do="byhand">목록에 없으면 직접 적기</button></div>${f('addr2', '상세 주소', 'maxlength="50" placeholder="층, 호수, 부서 이름"')}<p class="sub">배달은 매장에서 먼저 확인한 뒤 결제하실 수 있습니다. 걸어서 10분 안을 기준으로 가져다드립니다.</p></div></section>
       ${set.receive.length ? `<section data-step="4"><h2>어떤 모습으로 받으시나요</h2><div class="recv" role="group" aria-label="받으실 모습">${set.receive.map((x, i) => `<button type="button" data-recv="${i}">${esc(x)}</button>`).join('')}</div><p class="bad" id="e-receive" hidden></p></section>` : ''}
       <section data-step="4"><h2>부탁하실 것이 있나요</h2><details class="fold" ${draft.requests.length || draft.mine.length || draft.memo.trim() || saved().length ? 'open' : ''}><summary data-asked></summary><div><div class="chips" data-reqs></div><div class="field"><label for="g-memo">직접 적기</label><textarea id="g-memo" data-f="memo" maxlength="150">${esc(draft.memo)}</textarea></div><button type="button" class="link" data-do="save" hidden>다음에도 쓰게 저장하기</button></div></details></section>
-      </div><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="cp" data-cp></div><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><p class="bad" role="alert" data-err hidden></p><button class="go" data-next></button><button type="button" class="link" data-do="back">이전으로</button><p class="sub agree">주문하기를 누르시면 <a href="/terms" target="_blank">이용약관</a>과 <a href="/refund" target="_blank">취소와 환불 규정</a>에 동의하시는 것으로 봅니다. 적어 주신 정보는 <a href="/privacy" target="_blank">개인정보 처리방침</a>에 따라 주문에만 씁니다.</p>
+      </div><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="cp" data-cp></div><div class="sum"><span class="en">TOTAL</span><b data-total></b></div><dl class="facts sub" data-due></dl><p class="bad" role="alert" data-err hidden></p><button class="go" data-next></button><button type="button" class="link" data-do="back">이전으로</button><p class="sub agree">주문하기를 누르시면 <a href="/terms" target="_blank">이용약관</a>과 <a href="/refund" target="_blank">취소와 환불 규정</a>에 동의하시는 것으로 봅니다. 적어 주신 정보는 <a href="/privacy" target="_blank">개인정보 처리방침</a>에 따라 주문에만 씁니다.</p>
       <details><summary>취소와 환불</summary><ul><li>음료만 주문하셨다면 받으실 시간 2시간 전까지, 디저트가 있으면 전날 오후 3시까지 전액 환불해 드립니다.</li><li>그 뒤에는 받으실 시간 1시간 전까지 20%, 1시간 안으로 남으면 30%를 빼고 환불해 드립니다.</li><li>음료는 연락 없이 30분이 지나면, 디저트는 그날 영업이 끝날 때까지 찾아가지 않으시면 40%를 빼고 환불해 드립니다.</li></ul></details></div></aside>
       <div class="dock"><button type="button" class="rnd" data-do="back" aria-label="이전으로">‹</button><div><b data-total></b><span class="sub" data-dock></span></div><button class="go" data-next></button></div></form>${FOOT}`;
     reply(); drinks(); sets(); coupon(); draft.step = Math.min(draft.step, stuck()?.step || 4); update();
@@ -242,7 +243,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const dr = m => sold(m.id) ? `<div class="dr"><div class="mi">${off(m)}</div></div>`
       : `<div class="dr"><div class="mi">${nm(m)}${duo(it.filter(i => i.id === m.id && (m.bean === false || i.bean === beanAt(m.id))))}</div>${m.bean === false ? m.note ? `<p class="sub nt">${m.note}</p>` : '' : `<div class="pick" data-pick="${m.id}" hidden>${tiles(m)}</div>`}${rests(m)}</div>`;
     const list = MENU.filter(m => m.kind === 'drink');
-    $$(root, '[data-drinks]').innerHTML = [...new Set(list.map(m => m.group))].map(g => `<div class="grp" role="group" aria-label="${g}"><h3>${g}</h3><div>${list.filter(m => m.group === g).map(dr).join('')}</div></div>`).join('');
+    $$(root, '[data-drinks]').innerHTML = [...new Set(list.map(m => m.group))].map(g => `<div class="grp" role="group" aria-label="${g}"><h3 class="en">${GROUPS[g] || g}</h3><div>${list.filter(m => m.group === g).map(dr).join('')}</div></div>`).join('');
     $$(root, '[data-sweets]').innerHTML = MENU.filter(m => m.kind === 'dessert').map(m => row(m, it.filter(i => i.id === m.id))).join('');
   }
   // 고르신 디저트가 담긴 모습. 사진은 세트 디저트로만 찍었으므로 다른 디저트는 두 가지를 담은 사진으로 보여 드립니다.
@@ -318,7 +319,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     for (const b of root.querySelectorAll('[data-go]')) { const n = Number(b.dataset.go); b.disabled = n > step; b.classList.toggle('on', n <= step); if (n === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); }
     for (const b of root.querySelectorAll('[data-next]')) b.textContent = step < 4 ? '다음' : '주문하기'; for (const b of root.querySelectorAll('[data-do=back]')) b.hidden = step === 1;
     const day = some && step === 2 && (draft.mode === 'menu' || r.cups) ? soon() : null; q('[data-soonbox]').hidden = !day; if (day) q('[data-soon]').innerHTML = `<span>지금 담으신 메뉴는 <b>${full(...day)}</b>부터 ${draft.way === 'delivery' ? '가져다드릴 수 있습니다' : '가져가실 수 있습니다'}.</span>`;
-    q('[data-when]').textContent = step < 3 ? '주문 내용' : full(draft.date, draft.time); q('[data-where]').textContent = draft.way === 'delivery' ? place() || 'DELIVERY, 가져다드립니다' : draft.way ? 'PICK UP, 매장에서 가져가기' : '받는 방법을 아직 고르지 않으셨습니다';
+    q('[data-when]').textContent = step < 3 ? 'ORDER' : full(draft.date, draft.time); q('[data-where]').textContent = draft.way === 'delivery' ? place() || 'DELIVERY, 가져다드립니다' : draft.way ? 'PICK UP, 매장에서 가져가기' : '받는 방법을 아직 고르지 않으셨습니다';
     q('[data-lines]').innerHTML = l.map(x => `<dt>${esc(lineSay(x.label))}</dt><dd>${x.qty}${UNIT[x.kind]}</dd>`).join('') || '<dt>아직 담은 것이 없습니다</dt><dd></dd>';
     const off = cutOf(r.total); if (draft.cp) { q('[data-cut]').textContent = off ? `−${won(off)}` : ''; const n = q('[data-cpnote]'); n.hidden = !!off; n.textContent = `${won(draft.cp.min)}부터 쓰실 수 있는 ${won(draft.cp.amount)} 쿠폰이 있습니다.`; }
     for (const e of root.querySelectorAll('[data-total]')) e.textContent = won(r.total - off);
@@ -380,7 +381,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   // 주문한 뒤
   const STEPS = [['접수', ['review']], ['확정', ['pay']], ['결제', ['paid']], ['준비', ['making', 'ready']], ['배달', ['out']], ['전달', ['done']]];
   function showOrder(msg = '') {
-    root.innerHTML = `${bar}<div class="page after"><section class="hero"><h1 data-head tabindex="-1"></h1><p data-note hidden></p>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button><p class="sub" data-paysay></p></div><p class="bad" role="alert" data-err hidden></p><button type="button" class="alt anew" data-do="again">새로 주문하기</button></section><section data-rev hidden></section><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div>${FOOT}`; revKey = null;
+    root.innerHTML = `${bar}<div class="page after"><section class="hero"><h1 data-head tabindex="-1"></h1><p data-note hidden></p>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button><p class="sub" data-paysay></p></div><p class="bad" role="alert" data-err hidden></p><button type="button" class="alt anew" data-do="again">새로 주문하기</button></section><section data-rev hidden></section><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span class="en">TOTAL</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div>${FOOT}`; revKey = null;
     talk = chat($$(root, '[data-chat]'), { me: 'guest', send: async t => { hold(await api.ask(state.token, t)); talk.set(order.messages); } });
     paint();
   }
