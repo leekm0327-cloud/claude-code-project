@@ -70,6 +70,9 @@ test('토스 포스: 받는 날 문 여는 시간에 한 번만 보내고, 실�
 test('토스 포스: 체험 결제 주문은 저절로 들어가지 않고, 매장이 눌러야 들어간다', async () => {
   let n = 0; const s = setup(undefined, { pos: { send: async () => { n++; return 5; }, cancel: async () => {} } }), o = await s.ok(); await s.core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' }));
   await wait(); s.env.t += 3600000; s.core.tick(); await wait(); a.equal(n, 0); await s.core.shop.act(o.id, 'pos'); await s.core.shop.act(o.id, 'pos'); a.equal(n, 1); a.equal(s.store.get(o.id).pos.id, '5'); });
+test('토스 포스: 결제 번호만 남은 예전 체험 주문도 저절로 들어가지 않는다', async () => {
+  let n = 0; const s = setup(at(TUE, '09:00'), { pos: { send: async () => { n++; return 5; }, cancel: async () => {} } }), o = await s.ok(); await s.core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' }));
+  const old = s.store.get(o.id); delete old.payment.ref; s.store.save(old); s.env.t = at(WED, '07:00'); s.core.tick(); await wait(); a.equal(n, 0); });
 
 const done = async (s, x) => { const o = await s.paid(x); for (const k of ['make', 'ready', 'done']) await s.core.shop.act(o.id, k); return o; };
 const good = { stars: 2, text: '따뜻하게 잘 도착했습니다.' };
@@ -113,3 +116,18 @@ test('품절된 메뉴가 담긴 주문은 말없이 빼지 않고 알린다', (
 });
 test('휴무일을 넣어도 이미 받은 주문은 그대로 진행된다', async () => { let closed = []; const s = setup(undefined, { settings: () => tidySettings({ closed }) }), o = await s.ok(); closed = [WED]; a.equal((await s.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' }))).status, 'paid'); });
 test('메뉴를 모두 품절로 두거나 이상한 휴무일은 저장하지 않는다', () => { const d = structuredClone(DEFAULTS); a.match(settingsProblem({ ...d, soldOut: MENU.map(m => m.id) }), /모두 품절/); a.match(settingsProblem({ ...d, closed: ['2027-02-30'] }), /휴무일/); a.equal(settingsProblem({ ...d, closed: [WED], soldOut: ['ame'] }), ''); a.deepEqual(tidySettings({}).closed, []); });
+test('1인 포장은 하나에 500원, 디저트를 모두 담을 만큼만', () => {
+  const n = (desserts, plate) => toLines({ fpl: desserts, plate }).find(l => l.kind === 'plate')?.qty;
+  a.equal(n(20, 20), 20); a.equal(n(20, 30), 20); a.equal(n(40, 20), 20); a.equal(n(41, 20), 21); a.equal(n(20, 0), undefined); a.equal(n(0, 20), undefined); a.equal(n(20, -3), undefined); a.equal(n(20, 'x'), undefined);
+  const { core, input } = setup(at(TUE, '09:00')), o = core.guest.order(input({ qty: { 'ame-ice-cotton': 20, fpl: 20, teg: 20, plate: 20 } }));
+  a.equal(o.total, 100000 + 64000 + 68000 + 10000); a.equal(o.desserts, 40); a.equal(o.cups, 20); a.equal(o.lines.at(-1).label, '디저트 1인 포장');
+});
+
+test('카드 한도를 넘는 주문은 계좌이체로만 결제한다', async () => {
+  const { core, ok } = setup(), many = n => ({ date: '2027-01-15', qty: { 'ame-ice-cotton': n } }), edge = RULES.cardMax / 5000;
+  const at0 = await ok(many(edge)); a.equal(at0.total, RULES.cardMax); a.equal(core.guest.toPay(at0.token, 'CARD').id, at0.id);
+  const over = await ok(many(edge + 1)); a.throws(() => core.guest.toPay(over.token, 'CARD'), /1,000,000원까지.*계좌이체/); a.equal(core.guest.toPay(over.token, 'TRANSFER').id, over.id); });
+test('매장도 결제한 날부터 3개월을 넘겨 시간을 바꿀 수 없다', async () => {
+  const { core, env, ok, paid } = setup(), move = (o, date) => core.shop.act(o.id, 'time', { date, time: '15:00' });
+  const o = await ok(); await rej(() => move(o, '2027-04-13'), /4월 12일\(월\)까지/); a.equal((await move(o, '2027-04-12')).date, '2027-04-12');
+  const p = await paid(); env.t += 86400000 * 0.2; a.equal((await move(p, '2027-04-10')).date, '2027-04-10'); env.t = at('2027-02-20', '08:00'); await rej(() => move(p, '2027-04-13'), /까지의 날짜/); a.equal((await move(p, '2027-04-12')).date, '2027-04-12'); });

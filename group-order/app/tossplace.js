@@ -43,7 +43,7 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
           memo: [trial && '체험 주문, 만들지 마세요', cups(o), o.way === 'delivery' && o.addr, o.receive, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
           lineItems: [{ key: '', label: sheetHead(o), kind: 'head', price: 0, qty: 1 }, ...o.lines].map(l => ({
             diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
-            item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료' }[l.kind] || '단체주문 디저트' } },
+            item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료', plate: '단체주문 포장' }[l.kind] || '단체주문 디저트' } },
             itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: trial ? 0 : l.price, isTaxFree: false, taxInclusive: true },
           })),
           chargePrice: { listPrice: list, discountAmount: net - list, serviceChargeAmount: 0, totalAmount: net, ...money },
@@ -56,7 +56,8 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
       }
     },
     async cancel(o, now) {
-      const list = await call('GET', `/payment/payments/by-order-id?orderId=${encodeURIComponent(o.pos.id)}`);
+      // 체험 주문은 결제 기록 없이 넣어서, 결제를 찾으면 토스가 403으로 거절합니다.
+      const list = isTrial(o) ? [] : await call('GET', `/payment/payments/by-order-id?orderId=${encodeURIComponent(o.pos.id)}`);
       for (const p of list) if (!p.cancelledAt) await call('POST', `/payment/payments/${encodeURIComponent(p.id)}/cancel`, { cancelledAt: new Date(now).toISOString() });
       const cur = await byKey(o.id); if (cur.orderState !== 'CANCELLED') await call('POST', `/order/orders/${encodeURIComponent(o.pos.id)}/cancel?printOrderSheet=true`, { cancelledReason: '단체주문 취소' });
     },

@@ -18,10 +18,12 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 export function createApp(env = process.env, { now = Date.now } = {}) {
   const demo = env.DEMO === '1', keys = [env.KCP_SITE_CODE, env.KCP_CERT, env.KCP_KEY, env.KCP_KEY_PASSWORD];
   if (!env.SHOP_PASSWORD || env.SHOP_PASSWORD.length < 10) throw new Error('SHOP_PASSWORD를 10자 이상으로 정해 주세요.');
-  if (demo && keys.some(Boolean)) throw new Error('DEMO=1과 결제 키를 함께 쓸 수 없습니다.');
-  if (keys.some(Boolean) && !keys.every(Boolean)) throw new Error('결제에는 KCP_SITE_CODE, KCP_CERT, KCP_KEY, KCP_KEY_PASSWORD가 모두 필요합니다.');
+  if (!demo && keys.some(Boolean) && !keys.every(Boolean)) throw new Error('결제에는 KCP_SITE_CODE, KCP_CERT, KCP_KEY, KCP_KEY_PASSWORD가 모두 필요합니다.');
   const origin = (env.PUBLIC_URL || '').replace(/\/$/, ''), https = origin.startsWith('https:');
-  const kcp = keys[0] ? createKcp({ site: keys[0], cert: keys[1], key: keys[2], password: keys[3], base: env.KCP_API }) : null;
+  const gate = () => createKcp({ site: keys[0], cert: keys[1], key: keys[2], password: keys[3], base: env.KCP_API });
+  const kcp = !demo && keys[0] ? gate() : null;
+  // 체험 중에는 키를 미리 넣어도 결제에 쓰지 않고, 읽을 수 있는지만 봅니다. 잘못 넣어도 사이트는 그대로 돌아갑니다.
+  let ready = ''; if (demo && keys.some(Boolean)) try { ready = keys.every(Boolean) ? gate().test ? 'KCP 시험용 키를 읽었습니다.' : 'KCP 실제 결제용 키를 읽었습니다.' : 'KCP 키 네 개 가운데 빠진 것이 있습니다.'; } catch (e) { ready = e.message; }
   if (kcp && !kcp.test && !https) throw new Error('실제 결제에는 https로 시작하는 PUBLIC_URL이 필요합니다.');
 
   const place = [env.TOSSPLACE_ACCESS_KEY, env.TOSSPLACE_SECRET_KEY, env.TOSSPLACE_MERCHANT_ID];
@@ -108,7 +110,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
       if (req.method === 'POST' && a === 'cancel') { limit('c' + ip, 10, 600000); return json(res, core.forGuest(await core.guest.cancel(t))); }
       if (req.method === 'POST' && a === 'review') { limit('r' + ip, 10, 600000); return json(res, core.forGuest(core.guest.review(t, await body(req)))); }
       if (req.method === 'POST' && a === 'pay' && kcp) {
-        limit('p' + ip, 30, 600000); const x = await body(req), o = core.guest.toPay(t);
+        limit('p' + ip, 30, 600000); const x = await body(req), o = core.guest.toPay(t, x.method);
         return json(res, await kcp.open(o, x.method, x.phone === true, origin || `http://${req.headers.host}`).catch(e => { console.error('KCP 거래등록', e.message, e.cause?.message || ''); throw new Stop('결제창을 열지 못했습니다. 잠시 뒤 다시 눌러 주세요.', 502); }));
       }
       if (req.method === 'POST' && a === 'demo-pay' && demo) { const o = core.guest.see(t); return json(res, core.forGuest(await core.confirmPayment(o.id, o.total, 'demo-' + o.id, async () => ({ method: '체험 결제' })))); }
@@ -176,11 +178,12 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const server = http.createServer(handle);
   const timers = [setInterval(core.tick, 60000), setInterval(tidy, 6 * 3600000), setInterval(() => { for (const set of [shops, ...guests.values()]) for (const r of set) r.write(': \n\n'); for (const [k, h] of hits) if (h.until < now()) hits.delete(k); }, 25000)];
   for (const t of timers) t.unref();
-  return { server, core, store, tidy, close: () => { timers.forEach(clearInterval); server.closeAllConnections(); return new Promise(r => server.close(() => { db.close(); r(); })); } };
+  return { server, core, store, tidy, ready, close: () => { timers.forEach(clearInterval); server.closeAllConnections(); return new Promise(r => server.close(() => { db.close(); r(); })); } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000, app = createApp();
+  if (app.ready) console.log(`${app.ready} 체험용이라 아직 쓰지 않습니다.`);
   app.server.listen(port, () => console.log(`http://localhost:${port} (매장 화면은 /shop)${process.env.DEMO === '1' ? ', 체험용이라 실제 결제는 없습니다' : process.env.KCP_SITE_CODE ? '' : ', 결제 키가 없어 결제는 막혀 있습니다'}`));
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => app.close().then(() => process.exit(0)));
 }

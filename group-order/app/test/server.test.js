@@ -90,7 +90,13 @@ test('다른 사이트 요청, 큰 요청, 바깥 파일, 남의 주문을 막�
 test('새 메시지가 바로 전달된다', async () => { const x = await boot(); try {
   const o = (await x.f('/api/ask', { body: { text: '배달되나요?' } })).j, r = await fetch(`${x.base}/api/mine/${o.token}/live`), rd = r.body.getReader(), dec = new TextDecoder(); await rd.read(); x.app.core.shop.say(o.id, '네, 됩니다'); a.match(dec.decode((await rd.read()).value), /네, 됩니다/); await rd.cancel();
 } finally { await x.end(); } });
-test('설정이 위험하면 켜지지 않는다', () => { for (const e of [{}, { SHOP_PASSWORD: 'short' }, { SHOP_PASSWORD: PW, KCP_KEY: 'x' }, { SHOP_PASSWORD: PW, ...KEYS, KCP_SITE_CODE: 'A1B2C' }, { SHOP_PASSWORD: PW, ...KEYS, KCP_KEY_PASSWORD: 'no' }, { SHOP_PASSWORD: PW, DEMO: '1', ...KEYS }]) a.throws(() => createApp({ DB_FILE: ':memory:', ...e })); });
+test('설정이 위험하면 켜지지 않는다', () => { for (const e of [{}, { SHOP_PASSWORD: 'short' }, { SHOP_PASSWORD: PW, KCP_KEY: 'x' }, { SHOP_PASSWORD: PW, ...KEYS, KCP_SITE_CODE: 'A1B2C' }, { SHOP_PASSWORD: PW, ...KEYS, KCP_KEY_PASSWORD: 'no' }]) a.throws(() => createApp({ DB_FILE: ':memory:', ...e })); });
+test('체험 중에 넣은 KCP 키는 읽어 보기만 하고 결제에 쓰지 않는다', async () => {
+  for (const [e, re] of [[{}, /시험용 키를 읽었/], [{ KCP_SITE_CODE: 'A1B2C' }, /실제 결제용 키를 읽었/], [{ KCP_KEY: '' }, /빠진 것/], [{ KCP_KEY_PASSWORD: 'no' }, /KCP_KEY_PASSWORD/], [{ KCP_CERT: 'x' }, /KCP_CERT/]]) {
+    const x = await boot({ DEMO: '1', ...e }); try {
+      a.match(x.app.ready, re); a.equal((await x.f('/api/config')).j.pay, ''); const o = await x.make(), h = { 'x-order': o.token };
+      a.equal((await x.f('/api/mine/pay', { headers: h, body: { method: 'CARD' } })).s, 404); a.equal((await x.f('/api/mine/demo-pay', { headers: h, body: {} })).j.status, 'paid'); a.equal((await x.f('/api/mine/cancel', { headers: h, body: {} })).j.status, 'cancelled'); a.equal(x.calls.length, 0);
+    } finally { await x.end(); } } });
 
 test('후기를 쓰면 쿠폰이 저장되고 다음 주문에서 깎인다', async () => { const x = await boot(); try {
   const o = (await x.f('/api/orders', { body: order })).j, h = { 'x-order': o.token }, rv = { stars: 5, text: '시간 맞춰 잘 받았습니다.' }; a.equal((await x.f('/api/mine/review', { headers: h, body: rv })).s, 409);
@@ -124,3 +130,8 @@ test('서버를 다시 켜도 매장 로그인이 남고, 비밀번호를 바꾸
 test('매장 화면은 새 주문이 없어도 바로 연결된다', async () => { const x = await boot(); try {
   const cookie = (await x.f('/api/shop/login', { body: { password: PW } })).h.get('set-cookie').split(';')[0], stop = new AbortController(), r = await fetch(`${x.base}/api/shop/live`, { headers: { cookie }, signal: AbortSignal.any([stop.signal, AbortSignal.timeout(3000)]) }); a.equal(r.status, 200); stop.abort();
 } finally { await x.end(); } });
+test('카드 한도를 넘으면 KCP에 카드 결제를 요청하지 않는다', async () => { const x = await boot(); try {
+  const o = (await x.f('/api/orders', { body: { ...order, date: '2027-01-15', qty: { 'ame-ice-cotton': 201 } } })).j; await x.app.core.shop.act(o.id, 'approve');
+  const pay = method => x.f('/api/mine/pay', { headers: { 'x-order': o.token }, body: { method } }), n = x.calls.length;
+  const r = await pay('CARD'); a.ok(r.s >= 400 && r.s < 500); a.match(r.j.error, /1,000,000원까지/); a.equal(x.calls.length, n);
+  a.equal((await pay('TRANSFER')).s, 200); a.equal(x.calls.at(-1).b.pay_method, 'BANK'); } finally { await x.end(); } });
