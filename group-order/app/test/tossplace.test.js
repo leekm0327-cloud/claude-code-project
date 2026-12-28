@@ -1,7 +1,7 @@
 import test from 'node:test';
 import http from 'node:http';
 import { strict as a } from 'node:assert';
-import { createPlace, sheetName, sheetTitle } from '../tossplace.js';
+import { createPlace, sheetHead, sheetName, sheetTitle } from '../tossplace.js';
 import { DEFAULTS, itemsOf } from '../public/shared/menu.js';
 const o = { id: 'KN270113-ABC123', date: '2027-01-13', time: '15:00', way: 'delivery', addr: '예시 빌딩 8층', name: '홍길동', memo: '', requests: ['냅킨'], total: 105800, lines: [{ label: '아메리카노 차갑게, 코튼', kind: 'drink', price: 5000, qty: 20 }, { label: '카페라떼 따뜻하게, 실크', kind: 'drink', price: 5800, qty: 1 }], payment: { key: 'pk', amount: 105800, refunded: 5000, at: 1800000000000 }, pos: { id: '9' } };
 async function run(reply, f) { const calls = [], s = http.createServer(async (q, r) => { let b = ''; for await (const c of q) b += c; const c = { m: q.method, u: q.url.split('/merchants/1')[1], h: q.headers, b: b && JSON.parse(b) }; calls.push(c); const [code, x] = reply(c); r.writeHead(code, { 'content-type': 'application/json' }); r.end(JSON.stringify(code === 200 ? { resultType: 'SUCCESS', success: x } : { resultType: 'FAIL', error: { errorCode: '1', reason: x } })); }); await new Promise(r => s.listen(0, r)); try { await f(createPlace({ accessKey: 'A', secretKey: 'S', merchantId: '1', base: `http://localhost:${s.address().port}` }), calls); } finally { s.closeAllConnections(); s.close(); } }
@@ -18,3 +18,4 @@ test('체험 주문은 0원, 결제 기록 없이 넣고 체험이라고 적는�
 const wide = s => [...s].reduce((n, c) => n + (c.charCodeAt(0) > 255 ? 2 : 1), 0);
 test('주문서: 모든 메뉴 이름이 한 줄(반각 19칸)에 들어가고 서로 다르다', () => { const all = itemsOf(DEFAULTS).map(sheetName); for (const n of all) a.ok(wide(n) <= 19, `${n} ${wide(n)}칸`); a.equal(new Set(all).size, all.length); a.ok(all.includes('HOT 아메리카노 코튼')); });
 test('주문서: 맨 위에 받는 날과 시각, 이름이 나오고 요청은 한 줄씩 적는다', () => run(() => [200, { id: '9' }], async (p, c) => { a.equal(sheetTitle(o), '1/13(수) 15:00 배달 홍길동'); await p.send(o, 0); a.equal(c[0].b.order.orderNumber, '1/13(수) 15:00 배달 홍길동'); a.equal(c[0].b.order.memo, '음료 21잔\n예시 빌딩 8층\n냅킨\nKN270113-ABC123'); a.equal(sheetName({ label: '없어진 메뉴', key: 'zzz' }), '없어진 메뉴'); }));
+test('주문서: 첫 줄에 큰 글자로 시각과 이름을 0원으로 넣고, 긴 이름은 한 줄에 맞게 자른다', () => run(() => [200, { id: '9' }], async (p, c) => { await p.send(o, 0); const [h, ...rest] = c[0].b.order.lineItems; a.equal(h.item.title, '15:00 배달 홍길동'); a.equal(h.quantity * h.itemPrice.priceValue, 0); a.equal(rest.length, o.lines.length); a.ok(wide(sheetHead({ ...o, name: '주식회사 아주 긴 이름' })) <= 19); }));

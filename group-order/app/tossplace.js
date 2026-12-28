@@ -7,6 +7,9 @@ const SHORT = { bas: '바질레몬 에이드', van: '바닐라라떼', fsc: '솔
 export const sheetName = l => { const m = MENU.find(x => x.id === String(l.key).split('-')[0]); return m ? [TEMPS[l.temp], SHORT[m.id] || m.name, BEAN[l.bean]].filter(Boolean).join(' ') : l.label; };
 // 주문서 맨 위 '주문번호' 칸에 받는 날과 시각, 이름을 적습니다. 사이트의 주문 번호는 요청 칸에 있습니다.
 export const sheetTitle = o => `${+o.date.slice(5, 7)}/${+o.date.slice(8)}(${'일월화수목금토'[new Date(o.date).getUTCDay()]}) ${o.time} ${o.way === 'delivery' ? '배달' : '픽업'} ${o.name}`.slice(0, 64);
+// 주문서에서 큰 글자로 나오는 곳은 메뉴뿐이라, 받는 시각과 이름을 0원짜리 첫 줄로 넣습니다. 총주문은 1 늘어납니다.
+const wide = c => c.charCodeAt(0) > 255 ? 2 : 1;
+export const sheetHead = o => { let n = 0; return [...`${o.time} ${o.way === 'delivery' ? '배달' : '픽업'} ${o.name}`].filter(c => (n += wide(c)) <= 19).join('').trim(); };
 const cups = o => ['drink', 'dessert'].map(k => [k, o.lines.reduce((n, l) => n + (l.kind === k ? l.qty : 0), 0)]).filter(x => x[1]).map(([k, n]) => k === 'drink' ? `음료 ${n}잔` : `디저트 ${n}개`).join(', ');
 const HINT = {
   401: '연결 키가 맞지 않습니다.',
@@ -38,9 +41,9 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
         order: {
           orderKey: o.id, orderNumber: sheetTitle(o), openedAt: new Date(now).toISOString(),
           memo: [trial && '체험 주문, 만들지 마세요', cups(o), o.way === 'delivery' && o.addr, o.receive, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
-          lineItems: o.lines.map(l => ({
+          lineItems: [{ key: '', label: sheetHead(o), kind: 'head', price: 0, qty: 1 }, ...o.lines].map(l => ({
             diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
-            item: { title: sheetName(l), category: { title: l.kind === 'drink' ? '단체주문 음료' : '단체주문 디저트' } },
+            item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료' }[l.kind] || '단체주문 디저트' } },
             itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: trial ? 0 : l.price, isTaxFree: false, taxInclusive: true },
           })),
           chargePrice: { listPrice: list, discountAmount: net - list, serviceChargeAmount: 0, totalAmount: net, ...money },
