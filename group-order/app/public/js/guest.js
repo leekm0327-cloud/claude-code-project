@@ -3,7 +3,7 @@ import { MENU, SET_DRINKS, SET_DESSERTS, share, TEMPS, tempsOf, BEANS, itemsOf, 
 import { FAQ, PROOFS } from '../shared/core.js';
 import { logoSvg } from './logo.js';
 import { FOOT } from './foot.js';
-import { esc, node, $$, chat, keep, stars, hold as stash, tel } from './ui.js';
+import { esc, node, $$, chat, keep, stars, hold as stash, tel, bizNo } from './ui.js';
 
 const won = R.won, full = (d, t) => R.say(R.at(d, t));
 const clamp = v => Math.max(0, Math.min(999, Math.floor(Number(v)) || 0));
@@ -55,8 +55,8 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   function showForm(msg = '') {
     tried = false;  set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
     const old = !draft && stash();
-    if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; draft.warm ||= {}; draft.brew ||= {}; for (const id in draft.brew) if (Object.keys(draft.brew[id]).some(k => !k.includes('-'))) delete draft.brew[id]; draft.mode ||= 'menu'; draft.step ||= 1; }
-    if (!draft) { draft = { step: 1, people: 20, split: {}, mode: 'set', kit: null, warm: {}, brew: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
+    if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; for (const k of ['bizName', 'bizCeo', 'cashNo']) draft[k] ||= ''; draft.cashUse ||= 'personal'; draft.warm ||= {}; draft.brew ||= {}; for (const id in draft.brew) if (Object.keys(draft.brew[id]).some(k => !k.includes('-'))) delete draft.brew[id]; draft.mode ||= 'menu'; draft.step ||= 1; }
+    if (!draft) { draft = { step: 1, people: 20, split: {}, mode: 'set', kit: null, warm: {}, brew: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', bizName: '', bizCeo: '', cashUse: 'personal', cashNo: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
     for (const m of MENU) if (m.kind === 'drink' && m.bean !== false) { const s = (draft.split[m.id] || []).filter(id => on.some(b => b.id === id)); draft.split[m.id] = s.length ? s : [on[0].id]; }
     if (draft.fresh) { draft.fresh = false; draft.auto = 20; draft.qty = {}; }
     const can = new Set(itemsOf(set).map(i => i.key)); for (const k in draft.qty) if (!can.has(k)) delete draft.qty[k]; // 그사이 품절되거나 꺼진 것
@@ -78,9 +78,13 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       <section class="soon" data-step="2" data-soonbox hidden><p class="note" data-soon></p></section>
       <section id="when" class="first" data-step="3"><h2 data-ask="day"></h2><div class="cal" data-cal></div></section>
       <section id="time" data-step="3"><h2 data-ask="hour"></h2><p class="pickd" data-picked aria-live="polite"></p><div data-prob aria-live="polite"></div><div data-times></div></section>
-      <section class="first" data-step="4"><h2>연락받으실 분</h2><div class="pair">${f('name', '성함', 'autocomplete="name" maxlength="40"')}${f('phone', '휴대전화', 'type="tel" autocomplete="tel" maxlength="20"')}</div>
-        <div class="field"><label for="g-proof">필요한 증빙</label><select id="g-proof" data-f="proof">${PROOFS.map(p => `<option>${p}</option>`).join('')}</select><p class="sub" data-taxhint hidden>계좌이체로 결제하시면 세금계산서를 보내 드립니다. 카드로 결제하시면 카드 영수증이 세금계산서를 대신합니다.</p></div>
-        <div class="pair" data-biz>${f('bizNo', '사업자등록번호', 'inputmode="numeric" maxlength="12"')}${f('bizEmail', '세금계산서 받으실 이메일', 'type="email" maxlength="100"')}</div></section>
+      <section class="first" data-step="4"><h2>연락받으실 분</h2><div class="pair">${f('name', '성함', 'autocomplete="name" maxlength="40"')}${f('phone', '휴대전화', 'type="tel" autocomplete="tel" maxlength="20"')}</div></section>
+      <section data-step="4"><h2>증빙을 골라 주세요</h2><div class="chips quad" role="group" aria-label="증빙">${PROOFS.map((x, i) => `<button type="button" data-proof="${i}">${x}</button>`).join('')}</div>
+        <div class="chips quad half" role="group" aria-label="현금영수증 종류" data-if="cash"><button type="button" data-cash="personal">개인 소득공제용</button><button type="button" data-cash="business">사업자 지출증빙용</button></div>
+        <div data-if="personal">${f('cashNo', '현금영수증 받으실 휴대전화', 'type="tel" maxlength="20"')}</div>
+        <div class="pair" data-if="biz">${f('bizNo', '사업자등록번호', 'inputmode="numeric" maxlength="14"')}<div data-if="tax">${f('bizName', '회사 이름', 'autocomplete="organization" maxlength="60"')}</div></div>
+        <div class="pair" data-if="tax">${f('bizCeo', '대표자 성함', 'maxlength="40"')}${f('bizEmail', '세금계산서 받으실 이메일', 'type="email" autocomplete="email" maxlength="100"')}</div>
+        <p class="sub" data-proofsay></p></section>
       <section data-where-box data-step="4"><h2>어디로 가져다드릴까요</h2>
         <div data-addr><div class="join">${f('addr', '배달받으실 주소', `autocomplete="street-address" maxlength="90" ${draft.byHand ? '' : 'readonly placeholder="도로명이나 건물 이름으로 찾기"'}`)}<button type="button" class="alt" data-do="find" ${draft.byHand ? 'hidden' : ''}>주소 찾기</button></div><p class="sub" data-hand role="status" hidden></p><div data-finder hidden><div data-kakao></div><button type="button" class="link" data-do="byhand">목록에 없으면 직접 적기</button></div>${f('addr2', '상세 주소', 'maxlength="50" placeholder="층, 호수, 부서 이름"')}<p class="sub">배달은 매장에서 먼저 확인한 뒤 결제하실 수 있습니다. 걸어서 10분 안을 기준으로 가져다드립니다.</p></div></section>
       ${set.receive.length ? `<section data-step="4"><h2>어떤 모습으로 받으시나요</h2><div class="recv" role="group" aria-label="받으실 모습">${set.receive.map((x, i) => `<button type="button" data-recv="${i}">${esc(x)}</button>`).join('')}</div><p class="bad" id="e-receive" hidden></p></section>` : ''}
@@ -88,12 +92,12 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       </div><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="cp" data-cp></div><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><p class="bad" role="alert" data-err hidden></p><button class="go" data-next></button><button type="button" class="link" data-do="back">이전으로</button><p class="sub agree">주문하기를 누르시면 <a href="/terms" target="_blank">이용약관</a>과 <a href="/refund" target="_blank">취소와 환불 규정</a>에 동의하시는 것으로 봅니다. 적어 주신 정보는 <a href="/privacy" target="_blank">개인정보 처리방침</a>에 따라 주문에만 씁니다.</p>
       <details><summary>취소와 환불</summary><ul><li>음료만 주문하셨다면 받으실 시간 2시간 전까지, 디저트가 있으면 전날 오후 3시까지 전액 환불해 드립니다.</li><li>그 뒤에는 받으실 시간 1시간 전까지 20%, 1시간 안으로 남으면 30%를 빼고 환불해 드립니다.</li><li>음료는 연락 없이 30분이 지나면, 디저트는 그날 영업이 끝날 때까지 찾아가지 않으시면 40%를 빼고 환불해 드립니다.</li></ul></details></div></aside>
       <div class="dock"><button type="button" class="rnd" data-do="back" aria-label="이전으로">‹</button><div><b data-total></b><span class="sub" data-dock></span></div><button class="go" data-next></button></div></form>${FOOT}`;
-    $$(root, '#g-proof').value = draft.proof; reply(); drinks(); sets(); coupon(); draft.step = Math.min(draft.step, stuck()?.step || 4); update();
+    reply(); drinks(); sets(); coupon(); draft.step = Math.min(draft.step, stuck()?.step || 4); update();
     const mineCp = keep('coupon'); if (!draft.cp && !draft.noCp && typeof mineCp === 'string') api.coupon(mineCp).then(c => { if (draft && $$(root, '[data-cp]')) { draft.cp = c; coupon(); update(); } }, () => {});
     const form = $$(root, 'form');
-    form.oninput = e => { const t = e.target; if (t.dataset.mx) mixTo(t.dataset.mx, t.value); else if (t.dataset.k) { draft.qty[t.dataset.k] = clamp(t.value); if (!t.dataset.k.includes('-')) draft.each = false; } else if (t.dataset.f === 'people') people(t.value); else if (t.dataset.f) draft[t.dataset.f] = t.value; update(); };
+    form.oninput = e => { const t = e.target; if (t.dataset.mx) mixTo(t.dataset.mx, t.value); else if (t.dataset.k) { draft.qty[t.dataset.k] = clamp(t.value); if (!t.dataset.k.includes('-')) draft.each = false; } else if (t.dataset.f === 'people') people(t.value); else if (t.dataset.f) { draft[t.dataset.f] = t.value; if (t.dataset.f === 'cashNo') draft.cashOwn = !!t.value.trim(); } update(); };
     $$(root, '#g-addr').onclick = e => { if (e.target.readOnly && $$(root, '[data-finder]').hidden) find(); };
-    form.addEventListener('focusout', e => { if (e.target.id === 'g-phone') e.target.value = draft.phone = tel(draft.phone.replace(/\D/g, '')); if (e.target.dataset.k || e.target.dataset.mx || e.target.id === 'g-people') setTimeout(update); });
+    form.addEventListener('focusout', e => { if (e.target.id === 'g-phone') e.target.value = draft.phone = tel(draft.phone.replace(/\D/g, '')); if (e.target.id === 'g-cashNo') e.target.value = draft.cashNo = tel((draft.cashNo || draft.phone).replace(/\D/g, '')); if (e.target.id === 'g-bizNo') e.target.value = draft.bizNo = bizNo(draft.bizNo) || draft.bizNo; if (['g-phone', 'g-cashNo'].includes(e.target.id)) setTimeout(update); if (e.target.dataset.k || e.target.dataset.mx || e.target.id === 'g-people') setTimeout(update); });
     form.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'g-coupon') { e.preventDefault(); useCoupon(); } });
     form.onsubmit = submit;
     // 맨 아래 주문 단추가 보이면 떠 있는 막대는 숨깁니다.
@@ -242,7 +246,16 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     $$(root, '[data-asked]').textContent = [...draft.requests, ...draft.mine, draft.memo.trim()].filter(Boolean).join(', ') || '요청사항 고르거나 적기';
     const b = $$(root, '[data-do=save]'); b.hidden = !draft.memo.trim() || mine.includes(draft.memo.trim());
   }
-  const missing = () => [[draft.way, 'PICK UP과 DELIVERY 중에서 골라 주세요.', 'way'], [draft.way !== 'delivery' || draft.addr.trim(), draft.byHand ? '배달받으실 주소를 적어 주세요.' : '주소 찾기를 눌러 배달받으실 주소를 골라 주세요.', 'addr'], [draft.way !== 'delivery' || draft.addr2.trim(), '층이나 호수를 적어 주세요. 예: 8층', 'addr2'], [!set.receive.length || set.receive.includes(draft.receive), '받으실 모습을 골라 주세요.', 'receive'], [draft.name.trim(), '성함을 적어 주세요.', 'name'], [R.phoneOk(draft.phone), '휴대전화 번호를 끝까지 적어 주세요.', 'phone'], [draft.proof !== '세금계산서' || draft.bizNo.replace(/\D/g, '').length === 10, '사업자등록번호 10자리를 적어 주세요.', 'bizNo'], [draft.proof !== '세금계산서' || /^\S+@\S+\.\S+$/.test(draft.bizEmail), '이메일을 확인해 주세요.', 'bizEmail']].filter(x => !x[0]);
+  // 증빙마다 필요한 것만 묻습니다. 현금영수증 번호는 따로 적지 않으시면 연락처와 같습니다.
+  const SAY = ['카드로 결제하시면 결제 뒤 이 화면에서 바로 보실 수 있습니다. 사업자 비용 처리에도 쓰실 수 있습니다.', '계좌이체로 결제하시면 발행해 드립니다.', '계좌이체로 결제하시면 이메일로 보내 드립니다. 카드로 결제하시면 카드 영수증이 세금계산서를 대신합니다.', ''];
+  const proofIs = () => { const cash = draft.proof === '현금영수증', tax = draft.proof === '세금계산서', own = draft.cashUse === 'personal'; return { cash, tax, personal: cash && own, biz: tax || (cash && !own) }; };
+  function proofs() {
+    const on = proofIs(), n = $$(root, '#g-cashNo'); for (const e of root.querySelectorAll('[data-if]')) e.hidden = !on[e.dataset.if];
+    if (!draft.cashOwn && n !== document.activeElement) n.value = draft.cashNo = draft.phone;
+    for (const b of root.querySelectorAll('[data-proof]')) b.setAttribute('aria-pressed', String(PROOFS[b.dataset.proof] === draft.proof)); for (const b of root.querySelectorAll('[data-cash]')) b.setAttribute('aria-pressed', String(b.dataset.cash === draft.cashUse));
+    const p = $$(root, '[data-proofsay]'); p.textContent = SAY[PROOFS.indexOf(draft.proof)]; p.hidden = !p.textContent;
+  }
+  const missing = (on = proofIs()) => [[draft.way, 'PICK UP과 DELIVERY 중에서 골라 주세요.', 'way'], [draft.way !== 'delivery' || draft.addr.trim(), draft.byHand ? '배달받으실 주소를 적어 주세요.' : '주소 찾기를 눌러 배달받으실 주소를 골라 주세요.', 'addr'], [draft.way !== 'delivery' || draft.addr2.trim(), '층이나 호수를 적어 주세요. 예: 8층', 'addr2'], [!set.receive.length || set.receive.includes(draft.receive), '받으실 모습을 골라 주세요.', 'receive'], [draft.name.trim(), '성함을 적어 주세요.', 'name'], [R.phoneOk(draft.phone), '휴대전화 번호를 끝까지 적어 주세요.', 'phone'], [!on.personal || R.phoneOk(draft.cashNo), '현금영수증 받으실 번호를 끝까지 적어 주세요.', 'cashNo'], [!on.biz || R.bizOk(draft.bizNo), '사업자등록번호 10자리를 다시 확인해 주세요.', 'bizNo'], [!on.tax || draft.bizName.trim(), '회사 이름을 적어 주세요.', 'bizName'], [!on.tax || draft.bizCeo.trim(), '대표자 성함을 적어 주세요.', 'bizCeo'], [!on.tax || /^\S+@\S+\.\S+$/.test(draft.bizEmail), '이메일을 확인해 주세요.', 'bizEmail']].filter(x => !x[0]);
   const place = () => [draft.addr.trim(), draft.addr2.trim()].filter(Boolean).join(', ');
   // 주소 찾기. 열리지 않거나 목록에 없으면 직접 적습니다.
   function byHand(msg = '') {
@@ -266,7 +279,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     q('[data-sweetsum]').textContent = l.filter(x => x.kind === 'dessert').map(x => `${x.label} ${x.qty}개`).join(', ') || '디저트 골라 담기';
     q('[data-do=sweet]').hidden = !first('dessert'); q('[data-do=sweet]').textContent = sweets() ? '디저트 모두 빼기' : first('dessert') === 'fpl' ? '휘낭시에를 한 분에 하나씩 담기' : `${MENU.find(m => m.id === first('dessert'))?.name}, 한 분에 하나씩 담기`;
     for (const b of root.querySelectorAll('[data-way]')) b.setAttribute('aria-pressed', String(b.dataset.way === draft.way)); for (const b of root.querySelectorAll('[data-recv]')) b.setAttribute('aria-pressed', String(set.receive[b.dataset.recv] === draft.receive));
-    q('[data-where-box]').hidden = draft.way !== 'delivery'; for (const e of root.querySelectorAll('[data-ask]')) e.textContent = ASK[draft.way || 'none'][e.dataset.ask]; q('[data-biz]').hidden = q('[data-taxhint]').hidden = draft.proof !== '세금계산서';
+    q('[data-where-box]').hidden = draft.way !== 'delivery'; for (const e of root.querySelectorAll('[data-ask]')) e.textContent = ASK[draft.way || 'none'][e.dataset.ask]; proofs();
     calendar(); requests();
     const bad = some ? r.problems.filter(x => x.code !== 'delivery') : [], notes = some ? r.notices : [];
     q('[data-prob]').innerHTML = bad.length || notes.length ? `<div class="note">${bad.map(x => `<p class="bad">${esc(x.text)}</p>${x.times.length ? `<div>${x.times.map(t => `<button type="button" class="alt" data-time="${t}">${full(draft.date, t).replace(/^.*?\) /, '')} 고르기</button>`).join('')}</div>` : ''}`).join('')}${notes.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : '';
@@ -335,7 +348,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   // 주문한 뒤
   const STEPS = [['접수', ['review']], ['확정', ['pay']], ['결제', ['paid']], ['준비', ['making', 'ready']], ['배달', ['out']], ['전달', ['done']]];
   function showOrder(msg = '') {
-    root.innerHTML = `${bar}<div class="page after"><section class="hero"><h1 data-head tabindex="-1"></h1><p data-note hidden></p>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button></div><p class="bad" role="alert" data-err hidden></p></section><section data-rev hidden></section><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div>${FOOT}`; revKey = null;
+    root.innerHTML = `${bar}<div class="page after"><section class="hero"><h1 data-head tabindex="-1"></h1><p data-note hidden></p>${msg ? `<p class="bad" role="alert">${esc(msg)}</p>` : ''}<ol class="path"></ol><div class="pays" data-pay hidden><button class="go" data-pay-by="CARD"></button><button class="alt" data-pay-by="TRANSFER">계좌이체로 결제하기</button><p class="sub" data-paysay></p></div><p class="bad" role="alert" data-err hidden></p></section><section data-rev hidden></section><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><div data-extra class="acts"></div></div></aside><section><h2>매장과 이야기하기</h2><div data-chat></div></section></div>${FOOT}`; revKey = null;
     talk = chat($$(root, '[data-chat]'), { me: 'guest', send: async t => { hold(await api.ask(state.token, t)); talk.set(order.messages); } });
     paint();
   }
@@ -355,7 +368,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const o = order, q = s => $$(root, s), live = ['review', 'pay', 'paid', 'making', 'ready', 'out', 'done'].includes(o.status), steps = STEPS.filter(s => s[0] !== '배달' || o.way === 'delivery'), at = steps.findIndex(s => s[1].includes(o.status)), facts = l => l.filter(Boolean).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('');
     q('[data-note]').hidden = o.status !== 'review' && !o.checking; q('[data-note]').textContent = o.checking ? '다시 결제하지 마시고 잠시만 기다려 주세요. 매장에서 확인하고 이곳으로 알려 드리겠습니다.' : api.notify ? '매장에서 확정하면 카카오톡으로 알려 드립니다. 결제는 이 화면에서 하시고, 화면을 닫으셨다면 위의 주문 찾기에서 다시 여실 수 있습니다.' : '매장에서 확정하면 이 화면에 결제 버튼이 나타납니다. 화면을 닫으셨다면 위의 주문 찾기에서 다시 여실 수 있습니다.';
     q('[data-head]').textContent = o.checking ? '결제 결과를 확인하고 있습니다.' : HEAD[o.status](o); q('.path').hidden = !live; q('.path').innerHTML = steps.map((s, i) => `<li class="${i <= at ? 'on' : ''} ${i === at ? 'now' : ''}" ${i === at ? 'aria-current="step"' : ''}>${s[0]}</li>`).join('');
-    q('[data-pay]').hidden = o.status !== 'pay' || o.checking; const byBank = ['세금계산서', '현금영수증'].includes(o.proof), card = q('[data-pay-by=CARD]'), bank = q('[data-pay-by=TRANSFER]'); card.textContent = byBank ? '카드로 결제하기' : `${won(o.total)} 결제하기`; bank.textContent = byBank ? `계좌이체로 ${won(o.total)} 결제하기` : '계좌이체로 결제하기'; card.className = byBank ? 'alt' : 'go'; bank.className = byBank ? 'go' : 'alt'; bank.style.order = byBank ? -1 : 0; review();
+    q('[data-pay]').hidden = o.status !== 'pay' || o.checking; const byBank = ['세금계산서', '현금영수증'].includes(o.proof), card = q('[data-pay-by=CARD]'), bank = q('[data-pay-by=TRANSFER]'); card.textContent = byBank ? '카드로 결제하기' : `${won(o.total)} 결제하기`; bank.textContent = byBank ? `계좌이체로 ${won(o.total)} 결제하기` : '계좌이체로 결제하기'; card.className = byBank ? 'alt' : 'go'; bank.className = byBank ? 'go' : 'alt'; bank.style.order = byBank ? -1 : 0; q('[data-paysay]').textContent = byBank ? `카드로 결제하시면 ${o.proof} 대신 카드 영수증이 나옵니다.` : o.proof === '카드 영수증' ? '계좌이체로 결제하시면 카드 영수증이 나오지 않습니다.' : ''; q('[data-paysay]').hidden = !q('[data-paysay]').textContent; review();
     q('[data-when]').textContent = full(o.date, o.time); q('[data-where]').textContent = o.way === 'delivery' ? o.addr : '매장에서 받기'; q('[data-total]').textContent = won(o.total);
     q('[data-lines]').innerHTML = facts([...o.lines.map(l => [l.label, `${l.qty}${l.kind === 'drink' ? '잔' : '개'}`]), o.coupon && ['쿠폰', `−${won(o.coupon.amount)}`]]);
     q('[data-due]').innerHTML = facts([o.receive && ['받으실 모습', o.receive], (o.requests?.length || o.memo) && ['요청', [...(o.requests || []), o.memo].filter(Boolean).join(', ')], o.status === 'pay' && ['결제 마감', R.say(o.deadline)], o.payment?.refunded && ['환불', won(o.payment.refunded)], ['증빙', o.proof], ['주문 번호', o.id]]);
@@ -380,6 +393,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     else if (d.bean) { const [id, n, to] = d.bean.split(':'), from = draft.split[id][n]; if (to !== from) { for (const t of tempsOf(named(id))) { draft.qty[`${id}-${t}-${to}`] = draft.qty[`${id}-${t}-${from}`] || 0; draft.qty[`${id}-${t}-${from}`] = 0; } draft.split[id][n] = to; drinks(); $$(root, `[data-bean="${d.bean}"]`).focus({ preventScroll: true }); } }
     else if (d.split) { const s = draft.split[d.split]; s.push(BEANS.find(x => set.beans[x.id].on && !s.includes(x.id)).id); drinks(); $$(root, `[data-k^="${d.split}-"][data-k$="-${s.at(-1)}"][data-d="1"]`).focus({ preventScroll: true }); }
     else if (d.unsplit) { const [id, n] = d.unsplit.split(':'), [gone] = draft.split[id].splice(n, 1); for (const t in TEMPS) draft.qty[`${id}-${t}-${gone}`] = 0; drinks(); $$(root, `[data-split="${id}"]`)?.focus({ preventScroll: true }); }
+    else if (d.proof) { draft.proof = PROOFS[d.proof]; tried = false; } else if (d.cash) { draft.cashUse = d.cash; tried = false; }
     else if (d.way) draft.way = d.way; else if (d.recv) draft.receive = set.receive[d.recv];
     else if (d.req) draft.requests = flip(draft.requests, set.requests[d.req]); else if (d.own) draft.mine = flip(draft.mine, saved()[d.own]); else if (d.del) keep('requests', saved().filter((_, i) => i !== Number(d.del)));
     else if (d.do === 'save') { const m = draft.memo.trim(); keep('requests', [...saved(), m].slice(-8)); if (saved().includes(m)) { draft.mine.push(m); draft.memo = $$(root, '#g-memo').value = ''; } }

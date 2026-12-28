@@ -37,6 +37,8 @@ export const slots = d => { const [o, c] = hoursOf(d), r = []; for (let t = at(d
 export const hoursIn = d => { const s = slots(d); return [...new Set(s.map(t => t.slice(0, 2)))].map(h => [h, s.filter(t => t.startsWith(h))]); };
 // '5,000원'은 5000, '5천원'처럼 숫자가 아닌 글이 섞이면 NaN
 export const money = v => { const m = /^\s*(\d[\d,]*)\s*원?\s*$/.exec(String(v ?? '')); return m ? Number(m[1].replaceAll(',', '')) : NaN; };
+// 사업자등록번호 10자리. 마지막 자리는 앞의 아홉 자리로 계산되어 잘못 적은 번호를 거릅니다.
+export const bizOk = v => { const n = [...String(v ?? '').replace(/\D/g, '')].map(Number); return n.length === 10 && (10 - ([1, 3, 7, 1, 3, 7, 1, 3, 5].reduce((a, w, i) => a + w * n[i], 0) + Math.floor(n[8] * 5 / 10)) % 10) % 10 === n[9]; };
 export const phoneOk = v => /^(010\d{8}|0(?!10)\d{8,10})$/.test(String(v ?? '').replace(/\D/g, ''));
 export const won = n => n.toLocaleString('ko-KR') + '원';
 export const say = ms => { const d = dateOf(ms), [h, m] = timeOf(ms).split(':').map(Number);

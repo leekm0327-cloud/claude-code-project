@@ -2,6 +2,7 @@ import { timeOf, dateOf } from '../shared/rules.js';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const node = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
 export const $$ = (root, sel) => root.querySelector(sel);
+export const bizNo = n => String(n ?? '').replace(/\D/g, '').replace(/^(\d{3})(\d{2})(\d{5})$/, '$1-$2-$3');
 export const tel = p => esc(p).replace(/^(02|\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3');
 // 글씨 쓰던 자리를 지키며 새 메시지만 덧붙이는 채팅
 export function chat(host, { me, send, quick = [], fill = false, text = '' }) {

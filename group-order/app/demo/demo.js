@@ -16,7 +16,7 @@ function start(saved = {}) {
   window.claude?.hot?.snapshot?.(() => ({ orders: [...m.values()], token: guest.token, id: shop.id, view, set }));
   (async () => {
     if (!m.size) {
-      let d = R.addDays(R.dateOf(now()), 1); while (R.slots(d).length < 1) d = R.addDays(d, 1); const base = { date: d, phone: '01000000000', proof: '세금계산서', bizNo: '0000000000', bizEmail: 'sample@example.com', memo: '' };
+      let d = R.addDays(R.dateOf(now()), 1); while (R.slots(d).length < 1) d = R.addDays(d, 1); const base = { date: d, phone: '01000000000', proof: '세금계산서', bizNo: '0000000000', bizEmail: 'sample@example.com', bizName: '예시 회사', bizCeo: '예시 대표', memo: '' };
       try { await test(await core.shop.act(core.guest.order({ ...base, way: 'pickup', time: '16:30', qty: { 'ame-ice-cotton': 14, 'lat-hot-silk': 6 }, name: '예시 기획팀' }).id, 'approve')); } catch {}
       try { core.guest.order({ ...base, way: 'delivery', addr: '예시 빌딩 8층', time: '17:00', qty: { 'ame-ice-cotton': 18, 'ame-ice-silk': 6, 'ame-hot-cotton': 8, 'ame-hot-decaf': 2 }, name: '예시 인사팀', proof: '카드 영수증', requests: ['컵마다 메뉴 이름을 적어 주세요'] }); } catch {}
     }
