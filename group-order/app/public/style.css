@@ -1,5 +1,5 @@
 @font-face{font-family:Pretendard;src:url(font/pretendard.woff2) format('woff2');font-weight:45 920;font-display:swap}
-:root{color-scheme:light dark;--paper:light-dark(#fff,#191a16);--warm:light-dark(#f4f1ea,#25261f);--ink:light-dark(#20251b,#f1f2ec);--sub:light-dark(#6a6d62,#acafa3);--faint:light-dark(#b9bbb2,#5d6056);--edge:light-dark(#85887c,#84887c);--line:light-dark(#e3e2db,#383a32);--cotton:light-dark(#5b6549,#9aa782);--sweet:light-dark(#9c6a2e,#d3a368);--warn:light-dark(#a2371f,#ffae99)}
+:root{color-scheme:light dark;--paper:light-dark(#fff,#191a16);--warm:light-dark(#f4f1ea,#25261f);--ink:light-dark(#20251b,#f1f2ec);--sub:light-dark(#4d5046,#c3c6ba);--faint:light-dark(#a3a69b,#6d7065);--edge:light-dark(#85887c,#84887c);--line:light-dark(#e3e2db,#383a32);--cotton:light-dark(#5b6549,#9aa782);--sweet:light-dark(#9c6a2e,#d3a368);--warn:light-dark(#a2371f,#ffae99)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.6 Pretendard,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;letter-spacing:-.01em;word-break:keep-all;overflow-wrap:break-word;overflow-x:clip;-webkit-font-smoothing:antialiased}
@@ -84,7 +84,7 @@ dialog{border:0;padding:0;background:var(--paper);color:var(--ink);width:min(440
 /* 넓은 화면: 질문은 왼쪽, 고르는 것은 오른쪽 한 줄에 맞춥니다 */
 @media(min-width:700px) and (max-width:900px),(min-width:1101px){
 .main{gap:0}.main>section,.conf section{display:grid;grid-template-columns:184px minmax(0,1fr);gap:var(--g) 24px;padding:44px 0;border-top:1px solid var(--line)}
-.main>section.hero,.conf section:first-of-type{padding-top:0;border-top:0}.main>section>*,.conf section>*{grid-column:2}.main>section>:is(h1,h2),.conf section>h2{grid-column:1;grid-row:1}
+.main>section.first,.conf section:first-of-type{padding-top:0;border-top:0}.main>section>*,.conf section>*{grid-column:2}.main>section>:is(h1,h2),.conf section>h2{grid-column:1;grid-row:1}
 #when>h2{padding-top:10px}#who>h2{padding-top:8px}#who{grid-template-columns:184px auto minmax(0,1fr)!important}#who>.jump{grid-column:3!important}#time>h2{line-height:28.8px}.main>section:has(>.link:first-of-type,>.fold)>h2{padding-top:8px}#menu>h2{padding-top:4px}#menu .dr:first-child .mi:first-child{padding-top:0}
 .main .dr:last-child,.main [data-sweets] .mi:last-child{border-bottom:0;padding-bottom:0}
 .conf{max-width:800px;gap:0}}
@@ -103,3 +103,15 @@ footer{padding:28px 20px 104px}.dock.off{visibility:hidden}.two [data-paper]{ord
 .off{display:grid;grid-template-columns:1fr 1fr auto;gap:20px;align-items:end}.own>span{align-self:center}.solds{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}@media(max-width:560px){.off{grid-template-columns:1fr 1fr;gap:14px}.off .alt{justify-self:start}.solds{grid-template-columns:1fr}}
 .seek{display:grid;gap:18px;align-content:start;padding-top:12px}.seek .bad{margin:0}
 .bar .tools{gap:18px;margin-right:0}
+/* 주문 화면: 네 쪽으로 나눔 */
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.steps button{display:flex;align-items:center;gap:8px;border-top:3px solid var(--line);color:var(--sub);font-size:16px;text-align:left}.steps button.on{border-color:var(--ink);color:var(--ink)}.steps [aria-current]{font-weight:700}.steps i{font-style:normal;font-variant-numeric:tabular-nums}
+.page[data-at="1"] .main>[data-step]:not([data-step="1"]),.page[data-at="2"] .main>[data-step]:not([data-step="2"]),.page[data-at="3"] .main>[data-step]:not([data-step="3"]),.page[data-at="4"] .main>[data-step]:not([data-step="4"]){display:none!important}
+.page:not([data-at="4"]) :is(.agree,.agree~details,.cp){display:none}.page :is(h1,h2):focus{outline:0}.bill .link[data-do=back]{justify-self:center}.soon .note b{font-weight:700}
+.main{font-size:17px}.main :is(h1,h2){font-size:23px;font-weight:700;line-height:1.35}.main h3{font-size:17px;font-weight:700;color:var(--ink)}.main :is(.sub,.field label,.link,.field .bad,.field .sub,.fold summary){font-size:16px}
+.main :is(.ways b,.treats b,.nm,.dh){font-size:19px;font-weight:600}.main .trio b{font-size:17px;font-weight:600}.main :is(.ways em,.ways button,.treats button,.nm span,.dh>.nm>span,.dh>[data-in],.tp .st span){font-size:16px;font-weight:400}.main .trio button{font-size:15px}.main .tp .st span{color:var(--ink)}.main .st input{font-size:20px}.main .st:not(.on) input{color:var(--sub)}.main .st button{font-size:22px}.main .st:not(.on) button[data-d="-1"]{color:var(--faint)}
+.main .dh i{width:36px;height:36px;font-size:20px}.main .chips>button{font-size:16px}.main .chips>[aria-pressed=true]{font-weight:600}.main .grid{font-size:18px}.main .grid :is(span,small){font-size:14px}.main .times button{font-size:17px}.main .pickd{font-size:19px;font-weight:600}.main .big input{font-size:30px;font-weight:600}.main .jump button{font-size:17px}.main [data-kitsum] b{font-weight:700}
+@media(min-width:700px) and (max-width:900px),(min-width:1101px){.steps{margin-bottom:44px}.main>section.soon{border-top:0;padding-top:0}.main>section{grid-template-columns:200px minmax(0,1fr)}#who{grid-template-columns:200px auto minmax(0,1fr)!important}}
+@media(max-width:900px){.page:not([data-at="4"]) .side{display:none}.dock>div{flex:1}.dock .sub{color:var(--ink)}.dock .sub.bad{color:var(--warn)}.dock .rnd{width:44px;height:44px}}
+@media(max-width:699px){.main{gap:44px}.steps{gap:6px}.steps button{font-size:15px;gap:5px}.main>section.soon{margin-top:-20px}}
+@media(max-width:380px){.steps button{font-size:14px;gap:4px}.main .trio b{font-size:16px}}
+@media(min-width:901px){.page .dock{display:none}}

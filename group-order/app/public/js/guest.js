@@ -13,8 +13,11 @@ const HEAD = { inquiry: () => '무엇이든 물어보세요.', review: () => '�
 // 받는 방법에 맞춰 날짜와 시간을 여쭙는 말
 const ASK = { none: { day: '며칠에 필요하신가요', hour: '몇 시에 필요하신가요' }, pickup: { day: '며칠에 가지러 오시나요', hour: '몇 시에 가지러 오시나요' }, delivery: { day: '며칠에 가져다드릴까요', hour: '몇 시에 가져다드릴까요' } };
 
-export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '', look = () => 'rows' } = {}) {
-  let order = null, stop = null, talk = null, tried = false, draft = null, shown = {}, set = api.settings();
+// 주문은 네 화면으로 나눠 여쭙니다.
+const PAGES = ['받는 방법', '메뉴', '날짜', '정보'];
+
+export function mountGuest(root, api, { state = {}, onState = () => {}, notice = '' } = {}) {
+  let order = null, stop = null, talk = null, tried = false, draft = null, shown = {}, depth = 0, set = api.settings();
   const now = () => api.now(), today = () => R.dateOf(now());
   const bar = `<header class="bar">${logoSvg('mark')}<span class="tools"><button type="button" class="link" data-do="lookup">주문 찾기</button><button type="button" class="link" data-do="ask">문의하기</button></span></header>`;
   const sheet = node(`<dialog aria-label="문의하기"><div class="sheet"><header><h2>문의하기</h2><button data-x class="link">닫기</button></header><div></div></div></dialog>`);
@@ -52,8 +55,8 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   function showForm(msg = '') {
     tried = false;  set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
     const old = !draft && stash();
-    if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; draft.warm ||= {}; draft.mode ||= 'menu'; }
-    if (!draft) { draft = { people: 20, split: {}, mode: 'set', kit: null, warm: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
+    if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; draft.warm ||= {}; draft.mode ||= 'menu'; draft.step ||= 1; }
+    if (!draft) { draft = { step: 1, people: 20, split: {}, mode: 'set', kit: null, warm: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
     for (const m of MENU) if (m.kind === 'drink' && m.bean !== false) { const s = (draft.split[m.id] || []).filter(id => on.some(b => b.id === id)); draft.split[m.id] = s.length ? s : [on[0].id]; }
     if (draft.fresh) { draft.fresh = false; draft.auto = 20; draft.qty = {}; }
     const can = new Set(itemsOf(set).map(i => i.key)); for (const k in draft.qty) if (!can.has(k)) delete draft.qty[k]; // 그사이 품절되거나 꺼진 것
@@ -62,28 +65,29 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     while (!R.slots(draft.date).length || draft.date < today() || set.closed.includes(draft.date)) draft.date = R.addDays(draft.date, 1); draft.page = undefined;
     if (!R.slots(draft.date).includes(draft.time)) draft.time = R.slots(draft.date)[0];
     const f = (k, label, attr = '') => `<div class="field"><label for="g-${k}">${label}</label><input id="g-${k}" data-f="${k}" value="${esc(draft[k])}" aria-describedby="e-${k}" ${attr}><p class="bad" id="e-${k}" hidden></p></div>`;
-    root.innerHTML = `${bar}<form class="page" novalidate><div class="main">
+    root.innerHTML = `${bar}<form class="page" novalidate><div class="main"><nav class="steps" aria-label="주문 순서">${PAGES.map((x, i) => `<button type="button" data-go="${i + 1}"><i>${i + 1}</i>${x}</button>`).join('')}</nav>
       ${msg ? `<p class="note bad" role="alert">${esc(msg)}</p>` : ''}
-      <section class="hero"><h1>어떻게 받으시나요</h1><div class="ways" id="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>PICK UP</b><em>매장에 들러 가져갈게요</em><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>DELIVERY</b><em>제가 있는 곳으로 가져다주세요</em><span>12만원부터, 배달비 없음</span></button></div><p class="bad" id="e-way" hidden></p></section>
-      <section id="who"><h2><label for="g-people">몇 분이 드시나요</label></h2><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><span><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}">명</span><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 40, 50].map(n => `<button type="button" data-n="${n}" aria-label="${n}명">${n}</button>`).join('')}</div></section>
-      <section id="sets" hidden><h2>무엇을 드릴까요</h2><div class="ways" role="group" aria-label="주문 방식" data-modes></div><div class="kit" data-kit>
+      <section class="first" data-step="1"><h1>어떻게 받으시나요</h1><div class="ways" id="ways" role="group" aria-label="받는 방법"><button type="button" data-way="pickup"><b>PICK UP</b><em>매장에 들러 가져갈게요</em><span>한 잔부터</span></button><button type="button" data-way="delivery"><b>DELIVERY</b><em>제가 있는 곳으로 가져다주세요</em><span>12만원부터, 배달비 없음</span></button></div><p class="bad" id="e-way" hidden></p></section>
+      <section id="who" data-step="1"><h2><label for="g-people">몇 분이 드시나요</label></h2><div class="big"><button type="button" class="rnd" data-p="-1" aria-label="한 명 줄이기">−</button><span><input id="g-people" data-f="people" inputmode="numeric" maxlength="3" value="${draft.people}">명</span><button type="button" class="rnd" data-p="1" aria-label="한 명 늘리기">+</button></div><div class="jump">${[10, 20, 30, 40, 50].map(n => `<button type="button" data-n="${n}" aria-label="${n}명">${n}</button>`).join('')}</div></section>
+      <section id="sets" class="first" data-step="2" hidden><h2>무엇을 드릴까요</h2><div class="ways" role="group" aria-label="주문 방식" data-modes></div><div class="kit" data-kit>
         <h3>음료 한 잔</h3><div class="trio" role="group" aria-label="세트 음료" data-sets></div><div class="chips" role="group" aria-label="다른 음료" data-others></div>
         <div class="kit" data-treat-box><h3>디저트 하나</h3><div class="treats" role="group" aria-label="세트 디저트" data-treats></div><p data-kitsum aria-live="polite"></p><p class="bad" data-short hidden></p><details class="fold"><summary>섞어 담거나 잔 수 바꾸기</summary><div data-mixes></div></details></div><p class="sub">세트는 전날 낮 12시까지 주문하실 수 있습니다. 음료와 디저트는 따로 담아 드립니다.</p></div></section>
-      <section id="menu"><h2>어떤 음료를 드릴까요</h2><div data-drinks></div><p class="sub" data-gap hidden></p></section>
-      <section id="sweets"><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><div data-sweets></div><p class="bad" data-short hidden></p></section>
-      <section id="when"><h2 data-ask="day"></h2><div class="cal" data-cal></div></section>
-      <section id="time"><h2 data-ask="hour"></h2><p class="pickd" data-picked aria-live="polite"></p><div data-prob aria-live="polite"></div><div data-times></div></section>
-      <section data-where-box><h2>어디로 가져다드릴까요</h2>
-        <div data-addr><div class="join">${f('addr', '배달받으실 주소', `autocomplete="street-address" maxlength="90" ${draft.byHand ? '' : 'readonly placeholder="도로명이나 건물 이름으로 찾기"'}`)}<button type="button" class="alt" data-do="find" ${draft.byHand ? 'hidden' : ''}>주소 찾기</button></div><p class="sub" data-hand role="status" hidden></p><div data-finder hidden><div data-kakao></div><button type="button" class="link" data-do="byhand">목록에 없으면 직접 적기</button></div>${f('addr2', '상세 주소', 'maxlength="50" placeholder="층, 호수, 부서 이름"')}<p class="sub">배달은 매장에서 먼저 확인한 뒤 결제하실 수 있습니다. 걸어서 10분 안을 기준으로 가져다드립니다.</p></div></section>
-      ${set.receive.length ? `<section><h2>어떤 모습으로 받으시나요</h2><div class="recv" role="group" aria-label="받으실 모습">${set.receive.map((x, i) => `<button type="button" data-recv="${i}">${esc(x)}</button>`).join('')}</div><p class="bad" id="e-receive" hidden></p></section>` : ''}
-      <section><h2>부탁하실 것이 있나요</h2><details class="fold" ${draft.requests.length || draft.mine.length || draft.memo.trim() || saved().length ? 'open' : ''}><summary data-asked></summary><div><div class="chips" data-reqs></div><div class="field"><label for="g-memo">직접 적기</label><textarea id="g-memo" data-f="memo" maxlength="150">${esc(draft.memo)}</textarea></div><button type="button" class="link" data-do="save" hidden>다음에도 쓰게 저장하기</button></div></details></section>
-      <section><h2>연락받으실 분</h2><div class="pair">${f('name', '성함', 'autocomplete="name" maxlength="40"')}${f('phone', '휴대전화', 'type="tel" autocomplete="tel" maxlength="20"')}</div>
+      <section id="menu" data-step="2"><h2>어떤 음료를 드릴까요</h2><div data-drinks></div><p class="sub" data-gap hidden></p></section>
+      <section id="sweets" data-step="2"><h2>디저트도 함께 드릴까요</h2><button type="button" class="link" data-do="sweet"></button><details class="fold" ${sweets() ? 'open' : ''}><summary data-sweetsum></summary><div data-sweets></div></details><p class="bad" data-short hidden></p></section>
+      <section class="soon" data-step="2" data-soonbox hidden><p class="note" data-soon></p></section>
+      <section id="when" class="first" data-step="3"><h2 data-ask="day"></h2><div class="cal" data-cal></div></section>
+      <section id="time" data-step="3"><h2 data-ask="hour"></h2><p class="pickd" data-picked aria-live="polite"></p><div data-prob aria-live="polite"></div><div data-times></div></section>
+      <section class="first" data-step="4"><h2>연락받으실 분</h2><div class="pair">${f('name', '성함', 'autocomplete="name" maxlength="40"')}${f('phone', '휴대전화', 'type="tel" autocomplete="tel" maxlength="20"')}</div>
         <div class="field"><label for="g-proof">필요한 증빙</label><select id="g-proof" data-f="proof">${PROOFS.map(p => `<option>${p}</option>`).join('')}</select><p class="sub" data-taxhint hidden>계좌이체로 결제하시면 세금계산서를 보내 드립니다. 카드로 결제하시면 카드 영수증이 세금계산서를 대신합니다.</p></div>
         <div class="pair" data-biz>${f('bizNo', '사업자등록번호', 'inputmode="numeric" maxlength="12"')}${f('bizEmail', '세금계산서 받으실 이메일', 'type="email" maxlength="100"')}</div></section>
-      </div><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="cp" data-cp></div><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><p class="bad" role="alert" data-err hidden></p><button class="go">주문하기</button><p class="sub agree">주문하기를 누르시면 <a href="/terms" target="_blank">이용약관</a>과 <a href="/refund" target="_blank">취소와 환불 규정</a>에 동의하시는 것으로 봅니다. 적어 주신 정보는 <a href="/privacy" target="_blank">개인정보 처리방침</a>에 따라 주문에만 씁니다.</p>
+      <section data-where-box data-step="4"><h2>어디로 가져다드릴까요</h2>
+        <div data-addr><div class="join">${f('addr', '배달받으실 주소', `autocomplete="street-address" maxlength="90" ${draft.byHand ? '' : 'readonly placeholder="도로명이나 건물 이름으로 찾기"'}`)}<button type="button" class="alt" data-do="find" ${draft.byHand ? 'hidden' : ''}>주소 찾기</button></div><p class="sub" data-hand role="status" hidden></p><div data-finder hidden><div data-kakao></div><button type="button" class="link" data-do="byhand">목록에 없으면 직접 적기</button></div>${f('addr2', '상세 주소', 'maxlength="50" placeholder="층, 호수, 부서 이름"')}<p class="sub">배달은 매장에서 먼저 확인한 뒤 결제하실 수 있습니다. 걸어서 10분 안을 기준으로 가져다드립니다.</p></div></section>
+      ${set.receive.length ? `<section data-step="4"><h2>어떤 모습으로 받으시나요</h2><div class="recv" role="group" aria-label="받으실 모습">${set.receive.map((x, i) => `<button type="button" data-recv="${i}">${esc(x)}</button>`).join('')}</div><p class="bad" id="e-receive" hidden></p></section>` : ''}
+      <section data-step="4"><h2>부탁하실 것이 있나요</h2><details class="fold" ${draft.requests.length || draft.mine.length || draft.memo.trim() || saved().length ? 'open' : ''}><summary data-asked></summary><div><div class="chips" data-reqs></div><div class="field"><label for="g-memo">직접 적기</label><textarea id="g-memo" data-f="memo" maxlength="150">${esc(draft.memo)}</textarea></div><button type="button" class="link" data-do="save" hidden>다음에도 쓰게 저장하기</button></div></details></section>
+      </div><aside class="side"><div class="bill"><h2 data-when></h2><p data-where></p><dl class="facts" data-lines></dl><div class="cp" data-cp></div><div class="sum"><span>합계</span><b data-total></b></div><dl class="facts sub" data-due></dl><p class="bad" role="alert" data-err hidden></p><button class="go" data-next></button><button type="button" class="link" data-do="back">이전으로</button><p class="sub agree">주문하기를 누르시면 <a href="/terms" target="_blank">이용약관</a>과 <a href="/refund" target="_blank">취소와 환불 규정</a>에 동의하시는 것으로 봅니다. 적어 주신 정보는 <a href="/privacy" target="_blank">개인정보 처리방침</a>에 따라 주문에만 씁니다.</p>
       <details><summary>취소와 환불</summary><ul><li>음료만 주문하셨다면 받으실 시간 2시간 전까지, 디저트가 있으면 전날 오후 3시까지 전액 환불해 드립니다.</li><li>그 뒤에는 받으실 시간 1시간 전까지 20%, 1시간 안으로 남으면 30%를 빼고 환불해 드립니다.</li><li>음료는 연락 없이 30분이 지나면, 디저트는 그날 영업이 끝날 때까지 찾아가지 않으시면 40%를 빼고 환불해 드립니다.</li></ul></details></div></aside>
-      <div class="dock"><div><b data-total></b><span class="sub" data-dock></span></div><button class="go">주문하기</button></div></form>${FOOT}`;
-    $$(root, '#g-proof').value = draft.proof; reply(); drinks(); sets(); coupon(); update();
+      <div class="dock"><button type="button" class="rnd" data-do="back" aria-label="이전으로">‹</button><div><b data-total></b><span class="sub" data-dock></span></div><button class="go" data-next></button></div></form>${FOOT}`;
+    $$(root, '#g-proof').value = draft.proof; reply(); drinks(); sets(); coupon(); draft.step = Math.min(draft.step, stuck()?.step || 4); update();
     const mineCp = keep('coupon'); if (!draft.cp && !draft.noCp && typeof mineCp === 'string') api.coupon(mineCp).then(c => { if (draft && $$(root, '[data-cp]')) { draft.cp = c; coupon(); update(); } }, () => {});
     const form = $$(root, 'form');
     form.oninput = e => { const t = e.target; if (t.dataset.mx) mixTo(t.dataset.mx, t.value); else if (t.dataset.k) { draft.qty[t.dataset.k] = clamp(t.value); if (!t.dataset.k.includes('-')) draft.each = false; } else if (t.dataset.f === 'people') people(t.value); else if (t.dataset.f) draft[t.dataset.f] = t.value; update(); };
@@ -139,7 +143,6 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   }
   function pickSet(id) {
     draft.people ||= 1; draft.mode = 'set'; draft.kit = { drink: { [id]: 1 }, dessert: draft.kit?.dessert || { [kitList().dessert[0]]: 1 } }; draft.more = false; fillKit(); sets();
-    if (!draft.dated && !open(draft.date)) { const last = R.addDays(today(), R.RULES.maxDays); let d = draft.date; while (d < last && !open(d)) d = R.addDays(d, 1); if (open(d)) pickDay(d); } // 날짜를 고르시기 전이면 받을 수 있는 첫날로
   }
   // 나눠 담기. 한쪽을 늘리면 나머지가 그만큼 줄어듭니다. key는 'drink:lat', 'dessert:teg', 'ame:hot'
   const mixList = kind => kind === 'dessert' ? kitList().dessert : kitList().drink.filter(id => SET_DRINKS.includes(id) || id in (draft.kit?.drink || {}));
@@ -188,11 +191,11 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const pick = (m, n, bean) => `<div class="pick" data-pick="${m.id}-${bean}" data-n0="${n}"><div class="chips" role="group" aria-label="${m.name} 원두">${on.map(b => `<button type="button" data-bean="${m.id}:${n}:${b.id}" aria-pressed="${b.id === bean}" ${b.id !== bean && draft.split[m.id].includes(b.id) ? 'disabled' : ''}>${b.name}${set.beans[b.id].extra ? ` +${won(set.beans[b.id].extra)}` : ''}</button>`).join('')}</div><p class="sub">${BEANS.find(b => b.id === bean).note}</p></div>`;
     // 온도마다 한 줄. 이름표를 수량 바로 옆에 둡니다. 한쪽만 되는 음료는 그 줄만 나옵니다.
     const pair = list => `<div class="tp">${list.map(i => stepper(i.key, TEMPS[i.temp] + (tempsOf(i).length > 1 ? '' : '만'), i.label).replace('class="st"', `class="st ${i.temp}"`)).join('')}</div>`;
-    const fold = look() === 'fold', head = m => `<div class="nm">${m.name}<span>${won(m.price)}</span>${m.note ? `<span class="nt">${m.note}</span>` : ''}</div>`;
-    const body = m => m.bean === false ? `<div class="mi">${fold ? '' : head(m)}${pair(it.filter(i => i.id === m.id))}</div>`
-      : draft.split[m.id].map((bean, n) => `<div class="mi">${n ? `<div class="nm">${m.name}<button type="button" class="link" data-unsplit="${m.id}:${n}">빼기</button></div>` : fold ? '' : head(m)}${pair(it.filter(i => i.id === m.id && i.bean === bean))}</div>${pick(m, n, bean)}`).join('') + (draft.split[m.id].length < on.length ? `<button type="button" class="link" data-split="${m.id}">다른 원두로 나눠 담기</button>` : '');
+    const head = m => `<div class="nm">${m.name}<span>${won(m.price)}</span>${m.note ? `<span class="nt">${m.note}</span>` : ''}</div>`;
+    const body = m => m.bean === false ? `<div class="mi">${pair(it.filter(i => i.id === m.id))}</div>`
+      : draft.split[m.id].map((bean, n) => `<div class="mi">${n ? `<div class="nm">${m.name}<button type="button" class="link" data-unsplit="${m.id}:${n}">빼기</button></div>` : ''}${pair(it.filter(i => i.id === m.id && i.bean === bean))}</div>${pick(m, n, bean)}`).join('') + (draft.split[m.id].length < on.length ? `<button type="button" class="link" data-split="${m.id}">다른 원두로 나눠 담기</button>` : '');
     const dr = m => sold(m.id) ? `<div class="dr"><div class="mi">${off(m)}</div></div>`
-      : fold ? `<div class="dr fo"><button type="button" class="dh" data-show="${m.id}">${head(m)}<span data-in></span></button><div data-body>${body(m)}</div></div>` : `<div class="dr">${body(m)}</div>`;
+      : `<div class="dr fo"><button type="button" class="dh" data-show="${m.id}">${head(m)}<span data-in></span></button><div data-body>${body(m)}</div></div>`;
     const list = MENU.filter(m => m.kind === 'drink');
     $$(root, '[data-drinks]').innerHTML = [...new Set(list.map(m => m.group))].map(g => `<div class="grp" role="group" aria-label="${g}"><h3>${g}</h3><div>${list.filter(m => m.group === g).map(dr).join('')}</div></div>`).join('');
     $$(root, '[data-sweets]').innerHTML = MENU.filter(m => m.kind === 'dessert').map(m => row(m, it.filter(i => i.id === m.id))).join('');
@@ -249,28 +252,67 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
       e.setAttribute('aria-expanded', String(open)); e.nextElementSibling.hidden = !open; x.innerHTML = !open && has.length ? has.map(t => `${TEMPS[t]} <b>${n(t)}</b>`).join('<br>') : `<i aria-hidden="true">${open ? '−' : '+'}</i>`; if (open) shown[id] = true;
     }
     kits();
+    q('[data-sweetsum]').textContent = l.filter(x => x.kind === 'dessert').map(x => `${x.label} ${x.qty}개`).join(', ') || '디저트 골라 담기';
     q('[data-do=sweet]').hidden = !first('dessert'); q('[data-do=sweet]').textContent = sweets() ? '디저트 모두 빼기' : first('dessert') === 'fpl' ? '휘낭시에를 한 분에 하나씩 담기' : `${MENU.find(m => m.id === first('dessert'))?.name}, 한 분에 하나씩 담기`;
     for (const b of root.querySelectorAll('[data-way]')) b.setAttribute('aria-pressed', String(b.dataset.way === draft.way)); for (const b of root.querySelectorAll('[data-recv]')) b.setAttribute('aria-pressed', String(set.receive[b.dataset.recv] === draft.receive));
     q('[data-where-box]').hidden = draft.way !== 'delivery'; for (const e of root.querySelectorAll('[data-ask]')) e.textContent = ASK[draft.way || 'none'][e.dataset.ask]; q('[data-biz]').hidden = q('[data-taxhint]').hidden = draft.proof !== '세금계산서';
     calendar(); requests();
     const bad = some ? r.problems.filter(x => x.code !== 'delivery') : [], notes = some ? r.notices : [];
     q('[data-prob]').innerHTML = bad.length || notes.length ? `<div class="note">${bad.map(x => `<p class="bad">${esc(x.text)}</p>${x.times.length ? `<div>${x.times.map(t => `<button type="button" class="alt" data-time="${t}">${full(draft.date, t).replace(/^.*?\) /, '')} 고르기</button>`).join('')}</div>` : ''}`).join('')}${notes.map(n => `<p>${esc(n)}</p>`).join('')}</div>` : '';
-    q('[data-when]').textContent = full(draft.date, draft.time); q('[data-where]').textContent = draft.way === 'delivery' ? place() || 'DELIVERY, 가져다드립니다' : draft.way ? 'PICK UP, 매장에서 가져가기' : '받는 방법을 아직 고르지 않으셨습니다';
+    const step = draft.step, page = q('form.page'); page.dataset.at = step;
+    for (const b of root.querySelectorAll('[data-go]')) { const n = Number(b.dataset.go); b.disabled = n > step; b.classList.toggle('on', n <= step); if (n === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); }
+    for (const b of root.querySelectorAll('[data-next]')) b.textContent = step < 4 ? '다음' : '주문하기'; for (const b of root.querySelectorAll('[data-do=back]')) b.hidden = step === 1;
+    const day = some && step === 2 ? soon() : null; q('[data-soonbox]').hidden = !day; if (day) q('[data-soon]').innerHTML = `<span>지금 담으신 메뉴는 <b>${full(...day)}</b>부터 ${draft.way === 'delivery' ? '가져다드릴 수 있습니다' : '가져가실 수 있습니다'}.</span>`;
+    q('[data-when]').textContent = step < 3 ? '주문 내용' : full(draft.date, draft.time); q('[data-where]').textContent = draft.way === 'delivery' ? place() || 'DELIVERY, 가져다드립니다' : draft.way ? 'PICK UP, 매장에서 가져가기' : '받는 방법을 아직 고르지 않으셨습니다';
     q('[data-lines]').innerHTML = l.map(x => `<dt>${esc(x.label)}</dt><dd>${x.qty}${x.kind === 'drink' ? '잔' : '개'}</dd>`).join('') || '<dt>아직 담은 것이 없습니다</dt><dd></dd>';
     const off = cutOf(r.total); if (draft.cp) { q('[data-cut]').textContent = off ? `−${won(off)}` : ''; const n = q('[data-cpnote]'); n.hidden = !!off; n.textContent = `${won(draft.cp.min)}부터 쓰실 수 있는 ${won(draft.cp.amount)} 쿠폰이 있습니다.`; }
     for (const e of root.querySelectorAll('[data-total]')) e.textContent = won(r.total - off);
-    const late = bad.some(x => x.code !== 'empty'); q('[data-dock]').classList.toggle('bad', late); q('[data-dock]').textContent = !draft.way ? '받는 방법을 골라 주세요' : late ? '시간을 다시 골라 주세요' : r.short && some ? `배달까지 ${won(r.short)}` : !some && draft.mode === 'set' ? '세트 음료를 골라 주세요' : full(draft.date, draft.time);
-    q('[data-due]').innerHTML = some && r.deadline ? `<dt>주문 마감</dt><dd>${R.say(r.deadline)}</dd><dt>전액 환불</dt><dd>${R.say(r.freeCancel)}까지</dd>` : '';
+    const late = bad.some(x => x.code !== 'empty'), dock = q('[data-dock]'), stop = stuck(r); dock.classList.toggle('bad', (step > 2 && late) || (tried && !!stop && stop.step <= step));
+    dock.textContent = step === 1 ? draft.way ? `${draft.way === 'pickup' ? 'PICK UP' : 'DELIVERY'}, ${draft.people || 0}명` : '받는 방법을 골라 주세요' : step === 2 ? !some ? '음료를 골라 주세요' : r.short ? `배달까지 ${won(r.short)}` : [r.cups && `음료 ${r.cups}잔`, r.dessert && `디저트 ${r.dessert}개`].filter(Boolean).join(', ') : late ? '시간을 다시 골라 주세요' : full(draft.date, draft.time);
+    q('[data-due]').innerHTML = some && step > 2 && r.deadline ? `<dt>주문 마감</dt><dd>${R.say(r.deadline)}</dd><dt>전액 환불</dt><dd>${R.say(r.freeCancel)}까지</dd>` : '';
     const miss = missing(), err = q('[data-err]'), n = miss.length, less = r.short && some ? `배달은 12만원부터입니다. ${won(r.short)} 더 담으시거나 PICK UP으로 바꿔 주세요.` : '';
     for (const p of root.querySelectorAll('[data-short]')) { p.hidden = !less; p.textContent = less; }
     for (const p of root.querySelectorAll('.field>p[id^=e-],#e-receive,#e-way')) { const k = p.id.slice(2); if (k === 'coupon') continue; const m = tried && miss.find(x => x[2] === k); p.hidden = !m; p.textContent = m ? m[1] : ''; q(`#g-${k}`)?.setAttribute('aria-invalid', String(!!m)); }
-    err.textContent = !tried ? '' : !draft.way ? miss[0][1] : r.problems.length ? (less || r.problems[0].text) : n > 1 ? `${n}곳을 더 채워 주세요.` : n ? miss[0][1] : ''; err.hidden = !err.textContent;
+    err.textContent = !tried || !stop || stop.step > step ? '' : stop.step === 4 && n > 1 ? `${n}곳을 더 채워 주세요.` : stop.text; err.hidden = !err.textContent;
     stash({ ...draft, page: undefined });
-    return { r, ok: !r.problems.length && !miss.length };
+    return r;
   }
+  // 지금 담으신 메뉴로 가장 빨리 받으실 수 있는 날짜와 시간
+  function soon() {
+    const last = R.addDays(today(), R.RULES.maxDays);
+    for (let d = today(); d <= last; d = R.addDays(d, 1)) { const t = R.slots(d).find(t => !issue(d, t)); if (t) return [d, t]; }
+    return null;
+  }
+  // 아직 정하지 않으신 것 가운데 가장 앞의 것
+  function stuck(r = R.check({ ...draft, lines: lines(), closed: set.closed }, now())) {
+    const food = draft.mode === 'set' ? '#sets' : '#menu', miss = missing(), p = r.problems.find(x => !['empty', 'delivery'].includes(x.code));
+    if (!draft.way) return { step: 1, text: miss[0][1], to: '#ways' };
+    if (!draft.people) return { step: 1, text: '몇 분이 드시는지 적어 주세요.', to: '#g-people' };
+    if (!r.cups && !r.dessert) return { step: 2, text: draft.mode === 'set' ? '세트 음료를 골라 주세요.' : '메뉴를 골라 주세요.', to: draft.mode === 'set' ? '[data-sets]' : food };
+    if (r.short) return { step: 2, text: `배달은 12만원부터입니다. ${won(r.short)} 더 담으시거나 PICK UP으로 바꿔 주세요.`, to: food };
+    if (p) return { step: 3, text: p.text, to: p.code === 'far' ? '#when' : '#time' };
+    return miss.length ? { step: 4, text: miss[0][1], to: miss[0][2] === 'receive' ? '.recv' : `#g-${miss[0][2]}` } : null;
+  }
+  // 화면 옮기기. 휴대전화의 뒤로 가기로도 앞 화면에 갑니다.
+  function turn(n) {
+    if (n === 3 && !draft.dated && issue(draft.date, draft.time)) { const x = soon(); if (x) { pickDay(x[0]); draft.page = undefined; } } // 날짜를 고르시기 전이면 받을 수 있는 첫날로
+    draft.step = n; tried = false; update(); scrollTo(0, 0); const h = $$(root, `.first[data-step="${n}"] :is(h1,h2)`); h.tabIndex = -1; h.focus({ preventScroll: true });
+  }
+  function go(n) {
+    const by = draft.step - n; if (!by) return;
+    if (by > 0 && depth >= by) { const from = draft.step; history.go(-by); setTimeout(() => { if (draft?.step === from) { depth = 0; turn(n); } }, 400); return; }
+    if (by < 0) try { history.pushState({ step: n }, ''); depth++; } catch {}
+    turn(n);
+  }
+  addEventListener('popstate', e => {
+    if (!draft || !$$(root, 'form.page')) return; const n = Math.min(e.state?.step || 1, stuck()?.step || 4);
+    depth = Math.max(0, depth + n - draft.step); if (n !== draft.step) turn(n);
+  });
   async function submit(e) {
-    e.preventDefault(); tried = true; const { r, ok } = update(), err = $$(root, '[data-err]');
-    if (!ok) { const m = missing()[0], code = draft.way && r.problems[0]?.code, to = $$(root, !draft.way ? '#ways' : code ? (code === 'delivery' ? draft.mode === 'set' ? '#sets' : '#menu' : code === 'empty' ? draft.mode === 'set' ? '#sets' : '#menu' : code === 'far' ? '#when' : '#time') : m[2] === 'receive' ? '.recv' : `#g-${m[2]}`); to.scrollIntoView({ block: code ? 'start' : 'center' }); (to.matches('input') ? to : $$(to, 'button:not(:disabled)'))?.focus({ preventScroll: true }); return; }
+    e.preventDefault(); const bad = stuck();
+    if (bad && bad.step <= draft.step) { if (bad.step < draft.step) go(bad.step); setTimeout(() => { tried = true; update(); const to = $$(root, bad.to); to.scrollIntoView({ block: 'center' }); (to.matches('input') ? to : $$(to, 'button:not(:disabled)'))?.focus({ preventScroll: true }); }, bad.step < draft.step ? 450 : 0); return; }
+    if (draft.step < 4) return go(draft.step + 1);
+    const r = update(), err = $$(root, '[data-err]');
     const btns = root.querySelectorAll('.go'); btns.forEach(b => { b.disabled = true; });
     try { hold(await api.order({ ...draft, addr: place(), coupon: cutOf(r.total) ? draft.cp.code : undefined, memo: [...draft.mine, draft.memo.trim()].filter(Boolean).join(', ').slice(0, 300), token: order?.status === 'inquiry' ? state.token : undefined })); draft.cp = null; stash(null); showOrder(); scrollTo(0, 0); $$(root, '[data-head]').focus({ preventScroll: true }); }
     catch (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'center' }); btns.forEach(b => { b.disabled = false; }); }
@@ -312,7 +354,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset, flip = (a, x) => a.includes(x) ? a.filter(y => y !== x) : [...a, x];
     if (d.k && d.d) { draft.qty[d.k] = clamp((draft.qty[d.k] || 0) + Number(d.d)); if (!d.k.includes('-')) draft.each = false; }
     else if (d.set) { pickSet(d.set); $$(root, SET_DRINKS.includes(d.set) ? `[data-set="${d.set}"]` : '[data-do=more]')?.focus({ preventScroll: true }); } else if (d.treat) { draft.kit.dessert = { [d.treat]: 1 }; fillKit(); } else if (d.mx) mixTo(d.mx, mixAt(d.mx) + Number(d.by));
-    else if (d.mode) { mode(d.mode); $$(root, `[data-mode="${d.mode}"]`)?.focus({ preventScroll: true }); } else if (d.do === 'more') draft.more = !draft.more; else if (d.show) shown[d.show] = !shown[d.show];
+    else if (d.mode) { mode(d.mode); $$(root, `[data-mode="${d.mode}"]`)?.focus({ preventScroll: true }); } else if (d.do === 'more') draft.more = !draft.more; else if (d.go) return go(Number(d.go)); else if (d.do === 'back') return go(draft.step - 1); else if (d.show) shown[d.show] = !shown[d.show];
     else if (d.p) people(Math.max(1, (draft.people || 0) + Number(d.p))); else if (d.n) people(d.n);
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     else if (d.day) { draft.dated = true; pickDay(d.day); } else if (d.time) draft.time = d.time; else if (d.hour) pickHour(d.hour);
@@ -339,7 +381,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     else if (d.do === 'cancel') { b.disabled = true; try { order = await api.cancel(state.token); paint(); $$(root, '[data-head]').focus(); } catch (x) { fail(x); paint(); } }
     else if (d.do === 'keep') paint();
     else if (d.do === 'copy') { try { await navigator.clipboard.writeText(order.review.coupon.code); b.textContent = '복사했습니다'; } catch { b.textContent = '번호를 길게 눌러 복사해 주세요'; } }
-    else if (d.do === 'again') { state.token = null; order = null; onState(state); listen(); draft = null; showForm(); scrollTo(0, 0); }
+    else if (d.do === 'again') { state.token = null; order = null; onState(state); listen(); draft = null; depth = 0; showForm(); scrollTo(0, 0); }
   }
   document.body.append(sheet, seek);
   (async () => {
