@@ -30,7 +30,7 @@ K,S=KRAFT,'currentColor'
 def P(d,w=1,f='none',s='currentColor'): return f'<path d="{d}" stroke-width="{w}" fill="{f}" stroke="{s}"/>'
 def G(x,y,s,b): return f'<g transform="translate({x} {y}) scale({s})">{b}</g>'
 def halo(b,w=5):
-    h=b.replace('currentColor',K); h=re.sub(r'stroke-width="([\d.]+)"',lambda m:f'stroke-width="{float(m[1])+w}"',h); h=h.replace('fill="none"','fill="none"'); return h.replace(RED,K)+b
+    h=re.sub(r'<!--t-->.*?<!--/t-->','',b).replace('currentColor',K); h=re.sub(r'stroke-width="([\d.]+)"',lambda m:f'stroke-width="{float(m[1])+w}"',h); h=h.replace('fill="none"','fill="none"'); return h.replace(RED,K)+b
 def tower(x,base,w,h,kind,lw=.55):
     y=base-h; o=P(f'M{x} {base}V{y}H{x+w}V{base}',lw,K)
     if kind=='grid':
@@ -87,7 +87,7 @@ def tart(x,y,r,kind='pecan',rot=0,sy=1,lw=.8):
     if kind=='egg': o+=P(ripple(.68,10,.05,.5),.01,K,'none')+''.join(f'<ellipse cx="{a}" cy="{b}" rx="{c}" ry="{e}" transform="rotate({g} {a} {b})" fill="{S}" stroke="none"/>' for a,b,c,e,g in [(-.12,-.3,.26,.16,20),(.3,-.06,.15,.2,30),(-.36,.12,.12,.09,0),(.06,.3,.2,.09,-20),(-.16,.42,.07,.05,0),(.36,.34,.06,.08,0),(-.42,-.16,.05,.06,0)])
     if kind=='corn': o+=P(ripple(.68,10,.05,.5),.01,K,'none')+'<g transform="rotate(32)">'+''.join(f'<rect x="{-.5+.2*i+.02}" y="{-.36+.18*j}" width=".16" height=".14" rx=".05" fill="{S if (i*3+j*5)%7<3 else K}" stroke-width=".035"/>' for i in range(5) for j in range(4))+'</g>'
     if kind=='choc': o+=P('M-.4 -.22Q0 -.5 .38 -.3M-.5 .1Q-.4 .4 -.1 .5',.03,'none',K)
-    return f'<g transform="translate({x} {y}) scale({r} {r*sy}) rotate({rot})">{o}</g>'
+    return f'<!--t--><g transform="translate({x} {y}) scale({r} {r*sy}) rotate({rot})">{o}</g><!--/t-->'
 def fin(x,y,w,h,rot=0,kind='plain'):
     o=P(f'M{-w*.42} {-h*.48}Q0 {-h*.53} {w*.42} {-h*.48}Q{w*.5} {-h*.46} {w*.49} {-h*.36}L{w*.5} {h*.38}Q{w*.5} {h*.48} {w*.4} {h*.49}Q0 {h*.52} {-w*.4} {h*.49}Q{-w*.5} {h*.48} {-w*.5} {h*.38}L{-w*.49} {-h*.36}Q{-w*.5} {-h*.46} {-w*.42} {-h*.48}Z',.8,S if kind!='plain' else K)
     if kind=='plain': o+=P(f'M{-w*.05} {-h*.3}Q{w*.26} {-h*.1} {w*.12} {h*.24}Q{w*.02} {h*.34} {-w*.12} {h*.26}Q{-w*.26} {-h*.06} {-w*.05} {-h*.3}Z',.45)+P(f'M{-w*.02} {-h*.2}Q{w*.1} 0 0 {h*.18}',.9)+P(f'M{-w*.36} {-h*.36}V{h*.34}M{w*.36} {-h*.36}V{h*.36}',.28)
@@ -107,9 +107,9 @@ def iced(x,y,w,h,kind='latte'): # 바닥 y+h
     ic=[(.2,.2,12),(.5,.24,-14),(.3,.4,-8)]
     for a,b,r in ic:
         q=w*.24; o+=f'<rect x="{x+w*a:.2f}" y="{Y(b):.2f}" width="{q:.2f}" height="{q:.2f}" rx="{q*.16:.2f}" transform="rotate({r} {x+w*a+q/2:.2f} {Y(b)+q/2:.2f})" fill="none" stroke="{K}" stroke-width="{max(w*.028,.45):.2f}"/>'
-    o+=P(f'M{x-1} {y}V{y-h*.045}H{x+w+1}V{y}Z',.9,K)+P(f'M{x+w*.05} {y-h*.045}Q{x+w*.08} {y-h*.13} {x+w*.2} {y-h*.13}H{x+w*.8}Q{x+w*.92} {y-h*.13} {x+w*.95} {y-h*.045}',.8,K)
-    # 빨대는 뚜껑 위로
-    return o+P(f'M{x+w*.69} {y-h*.13}L{x+w*.74} {y-h*.42}',w*.1)
+    # 납작한 뚜껑: 테두리 한 단과 낮은 윗면, 빨대는 가운데 구멍으로
+    o+=P(f'M{x-1} {y}V{y-h*.05}H{x+w+1}V{y}Z',.9,K)+P(f'M{x+w*.04} {y-h*.05}V{y-h*.078}H{x+w*.96}V{y-h*.05}',.7,K)
+    return o+P(f'M{x+w*.67} {y-h*.085}L{x+w*.74} {y-h*.42}',w*.1)
 def tray(x,y,w,h,logo=0): return P(f'M{x} {y}H{x+w}V{y+h}H{x}Z',1,K)+P(f'M{x} {y+1.8}H{x+w}',.35)+(LG(x+w/2-logo/2,y+h/2-logo*.31+.6,logo,RED) if logo else '')
 def hot(x,y,w,h):
     k=w*.13; return P(f'M{x} {y}H{x+w}L{x+w-k} {y+h}H{x+k}Z',1,K)+P(f'M{x+k*.3} {y+h*.28}H{x+w-k*.3}L{x+w-k*.74} {y+h*.76}H{x+k*.74}Z',.5,S)+P(f'M{x-1.2} {y}V{y-h*.07}H{x+w+1.2}V{y}Z',1,K)+P(f'M{x+w*.03} {y-h*.07}L{x+w*.08} {y-h*.17}H{x+w*.92}L{x+w*.97} {y-h*.07}',1,K)
@@ -272,6 +272,22 @@ def pov2():
     st+=fin(116,196,14,38,-6)+tart(136.6,190,19.4,'pecan',6)+tart(111,214,15.6,'egg')+tart(146,215,14,'corn')
     st+=P('M52 220H156V276H52Z',1.3,K)+P('M50 220H158V225H50Z',1.3,K)+LG(86,234,36,RED)
     return st+halo(arm(0)+arm(1),4)
+def bag(x,y,w,h,z=True): # 로고 있는 종이봉투, 손잡이 꼭대기가 (x+w/2, y)
+    return P(f'M{x+w*.3} {y+9}V{y+3}Q{x+w*.3} {y} {x+w*.42} {y}H{x+w*.58}Q{x+w*.7} {y} {x+w*.7} {y+3}V{y+9}',.8)+P(f'M{x} {y+8}H{x+w}L{x+w} {y+8+h}H{x}Z',.9,K)+P(f'M{x} {y+11}H{x+w}',.3)+LG(x+w*.2,y+8+h*.32,w*.6,RED)
+def coat(logo=False): # 처음 뒷모습: 옷 전체를 한 색으로
+    legs=P('M90 200L89 236L88.6 249H96.6L99.5 226L102 200Z',.9,K)+P('M105 200L107.6 224L110.4 240L117.4 238.4L118 216L117.4 200Z',.9,K)
+    shoes=P('M87.8 249H97.2L97.8 254.6Q93 257 87.4 254.8Z',.8,S)+P('M110 239.4L117.8 237.6L119.4 244.6Q116 249.6 112.4 248Z',.8,S)
+    coat=P('M98 121.5Q90 124 85.6 126.8Q82.4 129.4 82.4 136L85 165Q84.6 186 80.6 207.6Q104 212.4 127.2 207.4Q123.2 186 123 165L125.6 136Q125.6 129.4 122.4 126.8Q118 124 110 121.5Q104 125 98 121.5Z',.8,S)
+    det=P('M104 176L103.4 210',.7,s=K)+P('M97 122.4Q104 129.4 111 122.4',.6,s=K)
+    aL=P('M87.6 126.6Q81 128.6 78.8 136L71.6 158L66.6 176.6L72.8 178.4L80 161L88.4 143Z',.8,S)+P('M88 145L80.4 161.4L73.6 178',.6,s=K)
+    aR=P('M120.4 126.6Q127 128.6 129.2 136L136.4 158L141.4 176.6L135.2 178.4L128 161L119.6 143Z',.8,S)+P('M120 145L127.6 161.4L134.4 178',.6,s=K)
+    hL=P('M66.8 177.4L72.4 179Q73.4 183.4 71 186.6Q67.8 188.6 65.6 186Q64.8 181.4 66.8 177.4Z',.8,K); hR=P('M141.2 177.4L135.6 179Q134.6 183.4 137 186.6Q140.2 188.6 142.4 186Q143.2 181.4 141.2 177.4Z',.8,K)
+    neck=P('M100.4 113V122.6Q104 125.4 107.6 122.6V113Z',.8,K)
+    head=P('M104 93.6Q94 94 93.4 104Q92.8 111 92 116.6Q98 119.6 104 119.4T116 116.6Q115.2 111 114.6 104Q114 94 104 93.6Z',.8,S)+P('M104.6 95Q101 98 100.4 104M97.6 108L97 117.4M110.6 108L111 117.4M104 110V118.6',.35,s=K)
+    c=G(66,184,1,iced(-10.4,12,14.4,29,'latte')+iced(7.2,12,14.4,29,'black')+P('M3.4 34V4Q3.4 -1.6 5.6 -1.6T7.8 4V34',.9,K)+sleeve4(-15,30,41,15.6))
+    b=bag(123,184,34,34) if logo else windowbox(119,184,40,42)+tart(134.6,210.6,8.4,'egg')+tart(149.4,210.6,8.4,'pecan',10)
+    return halo(legs+shoes+c.replace('<defs>','')+b+hL+hR+aL+aR+neck+coat+det+head,5)
+
 # ---------- 자동차: 각진 배달 밴. 긴 옆 창이 음료와 디저트 진열창
 def driver(x,y,k):
     T=lambda p:[(a,b) for a,b in p]
@@ -316,7 +332,9 @@ def table():
 
 # ---------- 카드
 H1='<h1>DELIVERY<br>&amp; PICK UP</h1><p class="line">SPECIALTY COFFEE<br>HANDCRAFTED DESSERTS</p>'
-def f1(st,hr=None): return scene(cloud(14,104,30)+cloud(168,92,26)+city(226,C0)+P('M-4 226H212',.6)+G(104-104*.88,256-257*.88,.88,back(st,hr))+P('M-4 256H212',1.1))+logo+H1
+def f1(st,hr=None): return scene(cloud(14,104,30)+cloud(168,92,26)+city(226,C0)+P('M-4 226H66M148 226H212',.6)+G(104-104*.88,256-257*.88,.88,back(st,hr))+P('M-4 256H212',1.1))+logo+H1
+LOGO_=logo
+def f1c(logo=False,k=.8): return scene(cloud(14,104,30)+cloud(168,92,26)+city(226,C0)+P('M-4 226H66M148 226H212',.6)+G(104-104*k,256-257*k,k,coat(logo))+P('M-4 256H212',1.1))+LOGO_+H1
 def f2(st): return scene(cloud(16,96,34)+city(224,C2)+P('M-4 224H212',.7)+side(st)+P('M-4 256H212',1.1))+logo+H1
 f3=lambda:scene(cloud(18,100,28)+cloud(152,88,30)+city(236,C3)+pov2())+'<h1 class="top">DELIVERY<br>&amp; PICK UP</h1>'
 COPY='<h2>한 잔부터 픽업<br>12만원부터 배달</h2>'
