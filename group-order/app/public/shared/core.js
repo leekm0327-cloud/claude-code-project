@@ -1,7 +1,7 @@
 // 주문 한 건의 처음부터 끝까지. 서버와 체험판이 같은 코드를 씁니다.
 // store: get(id) byToken(t) save(o) all()   pay: refund(order, amount, reason) about(ref, key, amount)   emit(order, text): 바뀐 내용 알림
 import { RULES, phoneOk, check, at, addDays, hoursOf, peakOf, slots, say, won, dateOf } from './rules.js';
-import { toLines, tidySettings } from './menu.js';
+import { MENU, toLines, tidySettings } from './menu.js';
 
 export const STATUS = {
   inquiry: '문의', review: '주문 확인 중', pay: '확정, 결제 대기', paid: '결제 완료', making: '만드는 중', ready: '준비 완료',
@@ -93,7 +93,9 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   function start(input) {
     if (!['pickup', 'delivery'].includes(input?.way)) stop('받는 방법을 골라 주세요.');
     if (!/^\d{4}-\d\d-\d\d$/.test(input.date) || !slots(input.date).includes(input.time)) stop('받으실 날짜와 시간을 다시 골라 주세요.');
-    const set = settings(), lines = toLines(input.qty, set), r = check({ ...input, lines }, now());
+    const set = settings(), gone = MENU.filter(m => set.soldOut.includes(m.id) && Object.entries(input.qty || {}).some(([k, n]) => k.split('-')[0] === m.id && Number(n) > 0));
+    if (gone.length) stop(`방금 품절된 메뉴가 있습니다: ${gone.map(m => m.name).join(', ')}. 화면을 새로 고치시면 빼고 주문하실 수 있습니다.`, 409); // 말없이 빼면 손님이 모르고 지나칩니다.
+    const lines = toLines(input.qty, set), r = check({ ...input, lines, closed: set.closed }, now());
     if (r.problems.length) stop(r.problems[0].text);
     const name = text(input.name, 40, '성함') || stop('성함을 적어 주세요.');
     const phone = text(input.phone, 20, '휴대전화').replace(/\D/g, ''); if (!phoneOk(phone)) stop('휴대전화 번호를 끝까지 적어 주세요.');

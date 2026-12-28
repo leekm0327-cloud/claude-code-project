@@ -94,3 +94,12 @@ test('문자를 보내는 사이에 온 메시지를 잃지 않는다', async ()
   let s, o; s = setup(undefined, { notify: { send: async () => { s.core.guest.ask(o.token, '보내는 중에 쓴 말'); return '문자'; } } }); o = s.core.guest.order(s.input()); await s.core.shop.act(o.id, 'approve'); await new Promise(r => setTimeout(r, 10));
   const x = s.store.get(o.id); a.ok(x.note.sent); a.ok(x.messages.some(m => m.text === '보내는 중에 쓴 말'));
 });
+test('임시 휴무일에는 새 주문을 받지 않고, 다른 날은 받는다', () => {
+  const s = setup(at(TUE, '08:00'), { settings: () => tidySettings({ closed: [WED, '2027-02-30', 'x', WED] }) }); a.deepEqual(tidySettings({ closed: [WED, '2027-02-30', 'x', WED] }).closed, [WED]);
+  a.throws(() => s.core.guest.order(s.input()), /쉽니다/); a.throws(() => s.core.guest.order(s.input({ closed: [] })), /쉽니다/); a.equal(s.core.guest.order(s.input({ date: '2027-01-14' })).status, 'review');
+});
+test('품절된 메뉴가 담긴 주문은 말없이 빼지 않고 알린다', () => {
+  const s = setup(undefined, { settings: () => tidySettings({ soldOut: ['lat', '없는 메뉴'] }) }); a.throws(() => s.core.guest.order(s.input({ qty: { 'ame-ice-cotton': 5, 'lat-hot-silk': 2 } })), /품절.*카페라떼/); a.equal(s.core.guest.order(s.input({ qty: { 'ame-ice-cotton': 5, 'lat-hot-silk': 0 } })).cups, 5);
+});
+test('휴무일을 넣어도 이미 받은 주문은 그대로 진행된다', async () => { let closed = []; const s = setup(undefined, { settings: () => tidySettings({ closed }) }), o = await s.ok(); closed = [WED]; a.equal((await s.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' }))).status, 'paid'); });
+test('메뉴를 모두 품절로 두거나 이상한 휴무일은 저장하지 않는다', () => { const d = structuredClone(DEFAULTS); a.match(settingsProblem({ ...d, soldOut: ['ame', 'lat', 'flw', 'fpl', 'fsc', 'fal', 'fac', 'teg', 'tcn', 'tch', 'tpc', 'tbf'] }), /모두 품절/); a.match(settingsProblem({ ...d, closed: ['2027-02-30'] }), /휴무일/); a.equal(settingsProblem({ ...d, closed: [WED], soldOut: ['ame'] }), ''); a.deepEqual(tidySettings({}).closed, []); });

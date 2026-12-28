@@ -43,7 +43,8 @@ export const say = ms => { const d = dateOf(ms), [h, m] = timeOf(ms).split(':').
   return `${+d.slice(5, 7)}월 ${+d.slice(8)}일(${'일월화수목금토'[dow(d)]}) ${h === 12 ? '낮' : h < 12 ? '오전' : '오후'} ${h % 12 || 12}시${m ? ` ${m}분` : ''}`; };
 
 // lines: [{kind:'drink'|'dessert', price, qty}]
-export function check({ way, date, time, lines }, now) {
+// closed: 매장이 정한 임시 휴무일 ['2027-02-06', ...]
+export function check({ way, date, time, lines, closed = [] }, now) {
   const sum = f => lines.reduce((a, l) => a + f(l), 0);
   const total = sum(l => l.price * l.qty), cups = sum(l => l.kind === 'drink' ? l.qty : 0), dessert = sum(l => l.kind === 'dessert' ? l.qty : 0);
   const out = { total, cups, dessert, problems: [], notices: [], deadline: null, freeCancel: null, short: 0 };
@@ -53,6 +54,7 @@ export function check({ way, date, time, lines }, now) {
     if (total) no('delivery', `배달은 ${won(RULES.deliveryMin)}부터 받습니다. ${won(out.short)} 더 담으시거나 픽업으로 바꿔 주세요.`); }
   if (!date || !time) { no('when', '받으실 날짜와 시간을 골라 주세요.'); return out; }
 
+  if (closed.includes(date)) { no('closed', '이날은 매장이 쉽니다. 다른 날짜를 골라 주세요.'); return out; }
   const when = at(date, time), [open, close] = hoursOf(date), eve = addDays(date, -1);
   if (when < at(date, open) || when > at(date, close)) { no('closed', `이날은 ${open}부터 ${close}까지 엽니다.`); return out; }
   if (date > addDays(dateOf(now), RULES.maxDays)) no('far', `${RULES.maxDays}일 안의 날짜만 고르실 수 있습니다.`);
