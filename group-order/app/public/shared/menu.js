@@ -25,15 +25,20 @@ export const DEFAULTS = {
   beans: { cotton: { on: true, extra: 0 }, silk: { on: true, extra: 0 }, decaf: { on: true, extra: 0 } },
   requests: ['컵마다 메뉴 이름을 적어 주세요', '시럽을 따로 챙겨 주세요', '얼음을 적게 넣어 주세요', '빨대를 넉넉히 넣어 주세요', '냅킨을 넉넉히 넣어 주세요', '도착하기 10분 전에 전화해 주세요'],
   receive: [],
+  closed: [],  // 임시 휴무일. 이 날짜에는 주문을 받지 않습니다.
+  soldOut: [], // 품절로 둔 메뉴 번호. 다시 풀 때까지 어느 날짜로도 주문을 받지 않습니다.
   // 후기 쿠폰 (제안값). 별점과 관계없이 후기를 쓴 모든 분께 같은 금액을 드립니다.
   review: { on: true, amount: 5000, min: 50000, days: 90 },
 };
 const words = (v, max, len) => [...new Set((Array.isArray(v) ? v : []).map(s => String(s).trim().slice(0, len)).filter(Boolean))].slice(0, max);
+const isDay = d => /^\d{4}-\d\d-\d\d$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().startsWith(d);
 // 저장할 수 없는 값이면 이유를 알려 줍니다. 조용히 고쳐 저장하지 않습니다.
 export function settingsProblem(x = {}) {
   const between = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi, w = x.review || {};
   if (!BEANS.some(b => x.beans?.[b.id]?.on)) return '원두는 하나 이상 켜 두셔야 합니다.';
   if (BEANS.some(b => !between(x.beans?.[b.id]?.extra, 0, 10000))) return '더 받을 금액은 10,000원까지 숫자로 적어 주세요.';
+  if (MENU.every(m => x.soldOut?.includes?.(m.id))) return '메뉴를 모두 품절로 둘 수는 없습니다. 쉬는 날은 휴무일로 넣어 주세요.';
+  if (Array.isArray(x.closed) && (x.closed.length > 100 || !x.closed.every(isDay))) return '휴무일은 100일까지, 날짜로 골라 주세요.';
   const list = v => (Array.isArray(v) ? v : []).map(s => String(s).trim()).filter(Boolean);
   if (list(x.requests).length > 12 || list(x.requests).some(s => s.length > 40)) return '미리 저장해 둔 요청은 12개, 한 줄에 40자까지입니다.';
   if (list(x.receive).length > 4 || list(x.receive).some(s => s.length > 60)) return '받으실 모습은 4개, 한 줄에 60자까지입니다.';
@@ -47,10 +52,11 @@ export function tidySettings(x = {}) {
   if (!Object.values(beans).some(b => b.on)) beans.cotton.on = true;
   const int = (v, lo, hi, d) => { const n = Math.floor(Number(v)); return n >= lo && n <= hi ? n : d; }, w = x.review ?? DEFAULTS.review, dw = DEFAULTS.review, amount = int(w.amount, 100, 100000, dw.amount);
   const review = { on: !!w.on, amount, min: Math.max(int(w.min, 0, 10000000, dw.min), amount + 1000), days: int(w.days, 1, 365, dw.days) };
-  return { beans, review, requests: words(x.requests ?? DEFAULTS.requests, 12, 40), receive: words(x.receive ?? DEFAULTS.receive, 4, 60) };
+  const closed = [...new Set(Array.isArray(x.closed) ? x.closed : [])].filter(isDay).sort().slice(0, 100), soldOut = MENU.map(m => m.id).filter(id => Array.isArray(x.soldOut) && x.soldOut.includes(id));
+  return { beans, review, closed, soldOut: soldOut.length < MENU.length ? soldOut : [], requests: words(x.requests ?? DEFAULTS.requests, 12, 40), receive: words(x.receive ?? DEFAULTS.receive, 4, 60) };
 }
 // 고를 수 있는 항목 하나하나. 음료는 온도와 원두로 나뉩니다.
-export const itemsOf = set => MENU.flatMap(m => m.kind === 'drink'
+export const itemsOf = set => MENU.filter(m => !set.soldOut?.includes(m.id)).flatMap(m => m.kind === 'drink'
   ? BEANS.filter(b => set.beans[b.id].on).flatMap(b => Object.keys(TEMPS).map(t => ({ ...m, price: m.price + set.beans[b.id].extra, key: `${m.id}-${t}-${b.id}`, temp: t, bean: b.id, label: `${m.name} ${TEMPS[t]}, ${b.short}` })))
   : [{ ...m, key: m.id, label: m.name }]);
 // { 'ame-ice-cotton': 20 } 를 주문 줄로 바꿉니다. 가격은 항상 여기서 읽습니다.
