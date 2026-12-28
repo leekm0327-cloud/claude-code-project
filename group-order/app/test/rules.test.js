@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import * as R from '../public/shared/rules.js';
-import { MENU, SETS, SET_DESSERTS, share } from '../public/shared/menu.js';
+import { MENU, SETS, SET_DESSERTS, share, toLines } from '../public/shared/menu.js';
 const eq = assert.equal;
 const D = (qty, price = 5000) => ({ kind: 'drink', price, qty }), F = qty => ({ kind: 'dessert', price: 3200, qty });
 const run = (date, time, lines, now, way = 'pickup') => R.check({ way, date, time, lines }, R.at(...now));
@@ -35,4 +35,10 @@ test('세트는 인원수만큼 빠짐없이 나뉘고 값은 메뉴 가격의 �
   assert.deepEqual(share({ a: 1, b: 1 }, 15), { a: 8, b: 7 });
   const price = id => MENU.find(m => m.id === id).price;
   assert.deepEqual(SETS.flatMap(s => SET_DESSERTS.map(d => price(s.drink) + price(d))), [8200, 8400, 9000, 9200]);
+});
+
+test('한쪽 온도만 되는 음료와 원두를 고르지 않는 음료', () => {
+  const l = toLines({ 'whi-ice': 2, 'whi-hot': 3, 'her-hot': 1, 'esp-ice-cotton': 4, 'esp-hot-cotton': 1, 'mat-ice-cotton': 5 });
+  assert.deepEqual(l.map(x => [x.label, x.qty, x.price]), [['에스프레소 따뜻하게, 코튼', 1, 5000], ['화이트 차갑게', 2, 6500], ['쿨 허벌 티 따뜻하게', 1, 6000]]);
+  eq(new Set(MENU.map(m => m.id)).size, MENU.length);
 });

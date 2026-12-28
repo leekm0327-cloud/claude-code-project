@@ -1,8 +1,21 @@
 // 가격을 확인한 메뉴만 있습니다. 메뉴를 더하려면 한 줄을 추가하면 됩니다.
 export const MENU = [
-  { id: 'ame', name: '아메리카노', price: 5000, kind: 'drink' },
-  { id: 'lat', name: '카페라떼', price: 5800, kind: 'drink' },
-  { id: 'flw', name: '플랫화이트', price: 5800, kind: 'drink' },
+  // temps: 차갑게나 따뜻하게 한쪽만 되는 음료. bean: false는 원두를 고르지 않는 음료
+  { id: 'ame', name: '아메리카노', price: 5000, kind: 'drink', group: '커피' },
+  { id: 'lat', name: '카페라떼', price: 5800, kind: 'drink', group: '커피' },
+  { id: 'flw', name: '플랫화이트', price: 5800, kind: 'drink', group: '커피' },
+  { id: 'cap', name: '카푸치노', price: 5800, kind: 'drink', group: '커피', temps: ['hot'] },
+  { id: 'van', name: '바닐라빈 라떼', price: 6000, kind: 'drink', group: '커피' },
+  { id: 'moc', name: '카페 모카', price: 6500, kind: 'drink', group: '커피' },
+  { id: 'esp', name: '에스프레소', price: 5000, kind: 'drink', group: '커피', temps: ['hot'] },
+  { id: 'whi', name: '화이트', price: 6500, kind: 'drink', group: '시그니처', temps: ['ice'], bean: false, note: '고소하고 달콤한 쌀 라떼에 에스프레소 크림' },
+  { id: 'cin', name: '시나몬 모카', price: 6500, kind: 'drink', group: '시그니처', bean: false, note: '직접 만든 시나몬 우유와 모카 크림' },
+  { id: 'bas', name: '바질 레몬 에이드', price: 6000, kind: 'drink', group: '커피가 아닌 음료', temps: ['ice'], bean: false },
+  { id: 'mat', name: '말차 라떼', price: 6000, kind: 'drink', group: '커피가 아닌 음료', bean: false },
+  { id: 'cho', name: '드링킹 초콜릿', price: 6000, kind: 'drink', group: '커피가 아닌 음료', bean: false },
+  { id: 'her', name: '쿨 허벌 티', price: 6000, kind: 'drink', group: '차', bean: false },
+  { id: 'nyb', name: '뉴욕 브렉퍼스트', price: 6000, kind: 'drink', group: '차', bean: false },
+  { id: 'wht', name: '화이트 템플', price: 6000, kind: 'drink', group: '차', bean: false },
   { id: 'fpl', name: '플레인 휘낭시에', price: 3200, kind: 'dessert', photo: true },
   { id: 'fsc', name: '솔티 카라멜 휘낭시에', price: 3600, kind: 'dessert' }, // 사진을 찍으면 img/fsc.webp 로 넣고 photo: true
   { id: 'fal', name: '로스티드 아몬드 휘낭시에', price: 3800, kind: 'dessert', photo: true },
@@ -25,6 +38,7 @@ export function share(parts, n) {
   return Object.fromEntries(out.map(x => [x.id, x.n]));
 }
 export const TEMPS = { ice: '차갑게', hot: '따뜻하게' };
+export const tempsOf = m => Object.keys(TEMPS).filter(t => !m.temps || m.temps.includes(t));
 // 이름과 설명은 공식몰을 따랐습니다.
 export const BEANS = [
   { id: 'cotton', name: '코튼 블렌드', short: '코튼', note: '고소한 견과류, 균형 잡힌 단맛' },
@@ -67,9 +81,11 @@ export function tidySettings(x = {}) {
   return { beans, review, closed, soldOut: soldOut.length < MENU.length ? soldOut : [], requests: words(x.requests ?? DEFAULTS.requests, 12, 40), receive: words(x.receive ?? DEFAULTS.receive, 4, 60) };
 }
 // 고를 수 있는 항목 하나하나. 음료는 온도와 원두로 나뉩니다.
-export const itemsOf = set => MENU.filter(m => !set.soldOut?.includes(m.id)).flatMap(m => m.kind === 'drink'
-  ? BEANS.filter(b => set.beans[b.id].on).flatMap(b => Object.keys(TEMPS).map(t => ({ ...m, price: m.price + set.beans[b.id].extra, key: `${m.id}-${t}-${b.id}`, temp: t, bean: b.id, label: `${m.name} ${TEMPS[t]}, ${b.short}` })))
-  : [{ ...m, key: m.id, label: m.name }]);
+export const itemsOf = set => MENU.filter(m => !set.soldOut?.includes(m.id)).flatMap(m => {
+  if (m.kind !== 'drink') return [{ ...m, key: m.id, label: m.name }];
+  if (m.bean === false) return tempsOf(m).map(t => ({ ...m, key: `${m.id}-${t}`, temp: t, bean: null, label: `${m.name} ${TEMPS[t]}` }));
+  return BEANS.filter(b => set.beans[b.id].on).flatMap(b => tempsOf(m).map(t => ({ ...m, price: m.price + set.beans[b.id].extra, key: `${m.id}-${t}-${b.id}`, temp: t, bean: b.id, label: `${m.name} ${TEMPS[t]}, ${b.short}` })));
+});
 // { 'ame-ice-cotton': 20 } 를 주문 줄로 바꿉니다. 가격은 항상 여기서 읽습니다.
 export const toLines = (qty, set = DEFAULTS) => itemsOf(set).flatMap(i => {
   const n = Math.floor(Number(qty?.[i.key]) || 0);

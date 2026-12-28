@@ -51,7 +51,7 @@ export function check({ way, date, time, lines, closed = [] }, now) {
   const no = (code, text, times) => out.problems.push({ code, text, times: times || [] });
   if (!cups && !dessert) no('empty', '메뉴를 골라 주세요.');
   if (way === 'delivery' && total < RULES.deliveryMin) { out.short = RULES.deliveryMin - total;
-    if (total) no('delivery', `배달은 ${won(RULES.deliveryMin)}부터 받습니다. ${won(out.short)} 더 담으시거나 픽업으로 바꿔 주세요.`); }
+    if (total) no('delivery', `배달은 ${won(RULES.deliveryMin)}부터 받습니다. ${won(out.short)} 더 담으시거나 PICK UP으로 바꿔 주세요.`); }
   if (!date || !time) { no('when', '받으실 날짜와 시간을 골라 주세요.'); return out; }
 
   if (closed.includes(date)) { no('closed', '이날은 매장이 쉽니다. 다른 날짜를 골라 주세요.'); return out; }

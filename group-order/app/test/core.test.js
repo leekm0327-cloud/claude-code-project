@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { strict as a } from 'node:assert';
 import { createCore, FAQ } from '../public/shared/core.js';
-import { tidySettings, settingsProblem, DEFAULTS, toLines } from '../public/shared/menu.js';
+import { tidySettings, settingsProblem, DEFAULTS, toLines, MENU } from '../public/shared/menu.js';
 import { at, money, phoneOk, RULES } from '../public/shared/rules.js';
 
 const WED = '2027-01-13', TUE = '2027-01-12';
@@ -102,4 +102,4 @@ test('품절된 메뉴가 담긴 주문은 말없이 빼지 않고 알린다', (
   const s = setup(undefined, { settings: () => tidySettings({ soldOut: ['lat', '없는 메뉴'] }) }); a.throws(() => s.core.guest.order(s.input({ qty: { 'ame-ice-cotton': 5, 'lat-hot-silk': 2 } })), /품절.*카페라떼/); a.equal(s.core.guest.order(s.input({ qty: { 'ame-ice-cotton': 5, 'lat-hot-silk': 0 } })).cups, 5);
 });
 test('휴무일을 넣어도 이미 받은 주문은 그대로 진행된다', async () => { let closed = []; const s = setup(undefined, { settings: () => tidySettings({ closed }) }), o = await s.ok(); closed = [WED]; a.equal((await s.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' }))).status, 'paid'); });
-test('메뉴를 모두 품절로 두거나 이상한 휴무일은 저장하지 않는다', () => { const d = structuredClone(DEFAULTS); a.match(settingsProblem({ ...d, soldOut: ['ame', 'lat', 'flw', 'fpl', 'fsc', 'fal', 'fac', 'teg', 'tcn', 'tch', 'tpc', 'tbf'] }), /모두 품절/); a.match(settingsProblem({ ...d, closed: ['2027-02-30'] }), /휴무일/); a.equal(settingsProblem({ ...d, closed: [WED], soldOut: ['ame'] }), ''); a.deepEqual(tidySettings({}).closed, []); });
+test('메뉴를 모두 품절로 두거나 이상한 휴무일은 저장하지 않는다', () => { const d = structuredClone(DEFAULTS); a.match(settingsProblem({ ...d, soldOut: MENU.map(m => m.id) }), /모두 품절/); a.match(settingsProblem({ ...d, closed: ['2027-02-30'] }), /휴무일/); a.equal(settingsProblem({ ...d, closed: [WED], soldOut: ['ame'] }), ''); a.deepEqual(tidySettings({}).closed, []); });
