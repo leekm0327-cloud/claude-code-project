@@ -1,6 +1,16 @@
 import { isTrial } from './public/shared/core.js';
+import { MENU, TEMPS } from './public/shared/menu.js';
 // 토스 포스에 주문을 넣고 주문서를 뽑습니다. (토스플레이스 Open API)
 // 메뉴는 포스에 등록된 상품과 묶지 않고 '임의 상품'으로 보냅니다.
+// 매장 프린터의 주문서는 메뉴 이름이 한글 9자쯤(반각 19칸)에서 넘어갑니다. 한 줄에 들어가게 줄여 적고 온도를 맨 앞에 둡니다.
+const SHORT = { bas: '바질레몬 에이드', van: '바닐라라떼', fsc: '솔티카라멜 휘낭시에', fal: '아몬드 휘낭시에', fac: '애플크럼블 휘낭시에' }, BEAN = { cotton: '코튼', silk: '실크', decaf: '디카' };
+export const sheetName = l => { const m = MENU.find(x => x.id === String(l.key).split('-')[0]); return m ? [TEMPS[l.temp], SHORT[m.id] || m.name, BEAN[l.bean]].filter(Boolean).join(' ') : l.label; };
+// 주문서 맨 위 '주문번호' 칸에 받는 날과 시각, 이름을 적습니다. 사이트의 주문 번호는 요청 칸에 있습니다.
+export const sheetTitle = o => `${+o.date.slice(5, 7)}/${+o.date.slice(8)}(${'일월화수목금토'[new Date(o.date).getUTCDay()]}) ${o.time} ${o.way === 'delivery' ? '배달' : '픽업'} ${o.name}`.slice(0, 64);
+// 주문서에서 큰 글자로 나오는 곳은 메뉴뿐이라, 받는 시각과 이름을 0원짜리 첫 줄로 넣습니다. 총주문은 1 늘어납니다.
+const wide = c => c.charCodeAt(0) > 255 ? 2 : 1;
+export const sheetHead = o => { let n = 0; return [...`${o.time} ${o.way === 'delivery' ? '배달' : '픽업'} ${o.name}`].filter(c => (n += wide(c)) <= 19).join('').trim(); };
+const cups = o => ['drink', 'dessert'].map(k => [k, o.lines.reduce((n, l) => n + (l.kind === k ? l.qty : 0), 0)]).filter(x => x[1]).map(([k, n]) => k === 'drink' ? `음료 ${n}잔` : `디저트 ${n}개`).join(', ');
 const HINT = {
   401: '연결 키가 맞지 않습니다.',
   403: '이 매장에서 앱이 켜져 있는지, 앱 권한에 주문·결제 쓰기가 있는지 확인해 주세요.',
@@ -29,11 +39,11 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
       const money = { taxAmount, supplyAmount, taxExemptAmount: 0, tipAmount: 0 };
       const body = {
         order: {
-          orderKey: o.id, orderNumber: o.id.slice(-6), openedAt: new Date(now).toISOString(),
-          memo: [trial && '체험 주문, 만들지 마세요', `단체 ${o.time} ${o.way === 'delivery' ? `배달 ${o.addr}` : '픽업'}`, o.name, o.receive, ...(o.requests || []), o.memo].filter(Boolean).join(' / ').slice(0, 250),
-          lineItems: o.lines.map(l => ({
+          orderKey: o.id, orderNumber: sheetTitle(o), openedAt: new Date(now).toISOString(),
+          memo: [trial && '체험 주문, 만들지 마세요', cups(o), o.way === 'delivery' && o.addr, o.receive, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
+          lineItems: [{ key: '', label: sheetHead(o), kind: 'head', price: 0, qty: 1 }, ...o.lines].map(l => ({
             diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
-            item: { title: l.label, category: { title: l.kind === 'drink' ? '단체주문 음료' : '단체주문 디저트' } },
+            item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료' }[l.kind] || '단체주문 디저트' } },
             itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: trial ? 0 : l.price, isTaxFree: false, taxInclusive: true },
           })),
           chargePrice: { listPrice: list, discountAmount: net - list, serviceChargeAmount: 0, totalAmount: net, ...money },
