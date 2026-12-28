@@ -113,3 +113,9 @@ test('품절된 메뉴가 담긴 주문은 말없이 빼지 않고 알린다', (
 });
 test('휴무일을 넣어도 이미 받은 주문은 그대로 진행된다', async () => { let closed = []; const s = setup(undefined, { settings: () => tidySettings({ closed }) }), o = await s.ok(); closed = [WED]; a.equal((await s.core.confirmPayment(o.id, o.total, 'k', async () => ({ method: '카드' }))).status, 'paid'); });
 test('메뉴를 모두 품절로 두거나 이상한 휴무일은 저장하지 않는다', () => { const d = structuredClone(DEFAULTS); a.match(settingsProblem({ ...d, soldOut: MENU.map(m => m.id) }), /모두 품절/); a.match(settingsProblem({ ...d, closed: ['2027-02-30'] }), /휴무일/); a.equal(settingsProblem({ ...d, closed: [WED], soldOut: ['ame'] }), ''); a.deepEqual(tidySettings({}).closed, []); });
+test('1인 포장은 하나에 500원, 디저트를 모두 담을 만큼만', () => {
+  const n = (desserts, plate) => toLines({ fpl: desserts, plate }).find(l => l.kind === 'plate')?.qty;
+  a.equal(n(20, 20), 20); a.equal(n(20, 30), 20); a.equal(n(40, 20), 20); a.equal(n(41, 20), 21); a.equal(n(20, 0), undefined); a.equal(n(0, 20), undefined); a.equal(n(20, -3), undefined); a.equal(n(20, 'x'), undefined);
+  const { core, input } = setup(at(TUE, '09:00')), o = core.guest.order(input({ qty: { 'ame-ice-cotton': 20, fpl: 20, teg: 20, plate: 20 } }));
+  a.equal(o.total, 100000 + 64000 + 68000 + 10000); a.equal(o.desserts, 40); a.equal(o.cups, 20); a.equal(o.lines.at(-1).label, '디저트 1인 포장');
+});

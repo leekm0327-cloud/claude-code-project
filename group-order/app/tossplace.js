@@ -43,7 +43,7 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
           memo: [trial && '체험 주문, 만들지 마세요', cups(o), o.way === 'delivery' && o.addr, o.receive, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
           lineItems: [{ key: '', label: sheetHead(o), kind: 'head', price: 0, qty: 1 }, ...o.lines].map(l => ({
             diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
-            item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료' }[l.kind] || '단체주문 디저트' } },
+            item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료', plate: '단체주문 포장' }[l.kind] || '단체주문 디저트' } },
             itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: trial ? 0 : l.price, isTaxFree: false, taxInclusive: true },
           })),
           chargePrice: { listPrice: list, discountAmount: net - list, serviceChargeAmount: 0, totalAmount: net, ...money },
