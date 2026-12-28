@@ -55,8 +55,8 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   function showForm(msg = '') {
     tried = false;  set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
     const old = !draft && stash();
-    if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; draft.warm ||= {}; draft.mode ||= 'menu'; draft.step ||= 1; }
-    if (!draft) { draft = { step: 1, people: 20, split: {}, mode: 'set', kit: null, warm: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
+    if (old?.qty && old.split) { draft = old; if (!Array.isArray(draft.mine)) draft.mine = []; draft.addr2 ||= ''; draft.warm ||= {}; draft.brew ||= {}; draft.mode ||= 'menu'; draft.step ||= 1; }
+    if (!draft) { draft = { step: 1, people: 20, split: {}, mode: 'set', kit: null, warm: {}, brew: {}, way: '', date: R.addDays(today(), 1), time: '15:00', name: '', phone: '', addr: '', addr2: '', proof: PROOFS[0], memo: '', bizNo: '', bizEmail: '', requests: [], mine: [], receive: '', coupon: '' }; draft.fresh = true; }
     for (const m of MENU) if (m.kind === 'drink' && m.bean !== false) { const s = (draft.split[m.id] || []).filter(id => on.some(b => b.id === id)); draft.split[m.id] = s.length ? s : [on[0].id]; }
     if (draft.fresh) { draft.fresh = false; draft.auto = 20; draft.qty = {}; }
     const can = new Set(itemsOf(set).map(i => i.key)); for (const k in draft.qty) if (!can.has(k)) delete draft.qty[k]; // 그사이 품절되거나 꺼진 것
@@ -121,14 +121,17 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   // 세트. draft.kit은 음료와 디저트를 어떤 비율로 담을지, draft.warm은 음료마다 따뜻하게 드실 비율입니다. 합은 늘 인원수와 같습니다.
   const named = id => MENU.find(m => m.id === id), kitList = () => ({ drink: MENU.filter(m => m.kind === 'drink' && !sold(m.id)).map(m => m.id), dessert: SET_DESSERTS.filter(id => !sold(id)) });
   const canSet = () => { const l = kitList(); return l.drink.length > 0 && l.dessert.length > 0; }, parts = kind => share(draft.kit[kind], draft.people || 1);
-  const keyOf = (id, t) => named(id).bean === false ? `${id}-${t}` : `${id}-${t}-${draft.split[id][0]}`;
   function fillKit() {
     draft.qty = parts('dessert'); draft.each = false; for (const id in draft.split) draft.split[id].length = 1;
     for (const [id, n] of Object.entries(parts('drink'))) {
-      const ts = tempsOf(named(id)), hot = !ts.includes('ice') ? n : !ts.includes('hot') ? 0 : id in draft.warm ? Math.round(n * draft.warm[id]) : Math.floor(n * season());
-      for (const t of ts) draft.qty[keyOf(id, t)] = t === 'hot' ? hot : n - hot;
+      const m = named(id), ts = tempsOf(m), hot = !ts.includes('ice') ? n : !ts.includes('hot') ? 0 : id in draft.warm ? Math.round(n * draft.warm[id]) : Math.floor(n * season());
+      if (m.bean === false) { for (const t of ts) draft.qty[`${id}-${t}`] = t === 'hot' ? hot : n - hot; continue; }
+      // 원두를 섞으면 HOT과 ICE도 원두마다 같은 비율로 나눕니다. 잔 수의 합은 그대로입니다.
+      const cups = beansIn(id, n), hots = share(cups, hot); if (draft.brew[id]) draft.split[id] = Object.keys(cups).filter(b => cups[b]); if (!draft.split[id].length) draft.split[id] = [Object.keys(cups)[0]];
+      for (const b in cups) for (const t of ts) draft.qty[`${id}-${t}-${b}`] = t === 'hot' ? hots[b] || 0 : cups[b] - (hots[b] || 0);
     }
   }
+  const beansIn = (id, n) => { const on = BEANS.filter(b => set.beans[b.id].on && draft.brew[id]?.[b.id]); return on.length ? share(Object.fromEntries(on.map(b => [b.id, draft.brew[id][b.id]])), n) : { [draft.split[id][0]]: n }; };
   // 1인 세트와 하나씩 고르기를 오가도 양쪽에서 고르신 것을 지우지 않습니다.
   function mode(to) {
     if (to === draft.mode) return; draft.mode = to;
@@ -148,51 +151,54 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   function pickTreat(id) { draft.people ||= 1; draft.kit = { drink: draft.kit?.drink || {}, dessert: { [id]: 1 } }; fillKit(); }
   // 나눠 담기. 한쪽을 늘리면 나머지가 그만큼 줄어듭니다. key는 'drink:lat', 'dessert:teg', 'ame:hot'
   const mixList = kind => kind === 'dessert' ? kitList().dessert : kitList().drink.filter(id => SET_DRINKS.includes(id) || id in (draft.kit?.drink || {}));
-  const mixAt = key => { const [a, b] = key.split(':'); return a in draft.kit ? parts(a)[b] || 0 : draft.qty[keyOf(a, b)] || 0; };
+  const mixAt = key => { const [a, b] = key.split(':'), [brew, id] = a.split('/'); return id ? beansIn(id, parts('drink')[id] || 0)[b] || 0 : a in draft.kit ? parts(a)[b] || 0 : Object.keys(draft.qty).reduce((n, k) => n + (k === `${a}-${b}` || k.startsWith(`${a}-${b}-`) ? draft.qty[k] : 0), 0); };
+  // 한쪽을 n으로 두고 나머지를 지금 비율대로 다시 나눕니다.
+  const retune = (now, ids, b, n, all) => { const rest = Object.fromEntries(ids.filter(id => id !== b).map(id => [id, now[id] || 0])), l = Object.keys(rest); if (!l.length) return now; if (!l.some(id => rest[id])) rest[l[0]] = 1; return { ...share(rest, all - n), [b]: n }; };
   function mixTo(key, v) {
-    const [a, b] = key.split(':'), all = a in draft.kit ? draft.people || 1 : parts('drink')[a] || 0, n = Math.min(all, clamp(v));
-    if (a in draft.kit) {
-      const now = parts(a), rest = Object.fromEntries(mixList(a).filter(id => id !== b).map(id => [id, now[id] || 0])), ids = Object.keys(rest); if (!ids.length) return;
-      if (!ids.some(id => rest[id])) rest[ids[0]] = 1;
-      draft.kit[a] = { ...share(rest, all - n), [b]: n };
-    } else if (all) draft.warm[a] = (b === 'hot' ? n : all - n) / all;
+    const [a, b] = key.split(':'), id = a.split('/')[1], all = a in draft.kit ? draft.people || 1 : parts('drink')[id || a] || 0, n = Math.min(all, clamp(v)); if (!all) return;
+    if (id) draft.brew[id] = retune(beansIn(id, all), BEANS.filter(x => set.beans[x.id].on).map(x => x.id), b, n, all);
+    else if (a in draft.kit) draft.kit[a] = retune(parts(a), mixList(a), b, n, all);
+    else draft.warm[a] = (b === 'hot' ? n : all - n) / all;
     fillKit();
   }
-  const mixer = (key, label, name) => `<div class="st on" data-mix="${key}"><span>${label}</span><button type="button" data-mx="${key}" data-by="-1" aria-label="${name} 하나 빼기">−</button><input id="x-${key.replace(':', '-')}" data-mx="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-mx="${key}" data-by="1" aria-label="${name} 하나 더하기">+</button></div>`;
+  const beanName = b => `${b.short}${set.beans[b.id].extra ? ` +${won(set.beans[b.id].extra)}` : ''}`;
+  const mixer = (key, label, name) => `<div class="st on" data-mix="${key}"><span>${label}</span><button type="button" data-mx="${key}" data-by="-1" aria-label="${name} 하나 빼기">−</button><input id="x-${key.replace(/[:/]/g, '-')}" data-mx="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-mx="${key}" data-by="1" aria-label="${name} 하나 더하기">+</button></div>`;
   function sets() {
     const l = kitList(); if (!canSet()) return; const row = (name, id, list) => `<div class="mi" data-row="${id}"><div class="nm">${name}</div><div class="tp">${list.map(x => mixer(...x)).join('')}</div></div>`;
     const low = (ids, f) => Math.min(...ids.map(f)), quick = SET_DRINKS.filter(id => l.drink.includes(id)), more = l.drink.filter(id => !quick.includes(id)), price = id => named(id).price;
     $$(root, '[data-modes]').innerHTML = `<button type="button" data-mode="set"><b>1인 세트</b><em>음료 + 디저트 하나씩</em><span>${won(low(l.drink, price) + low(l.dessert, price))}부터</span></button><button type="button" data-mode="menu"><b>하나씩 고르기</b><em>음료만 주문해도 좋아요</em><span>${won(low(l.drink, price))}부터</span></button>`;
     $$(root, '[data-sets]').innerHTML = quick.map(id => `<button type="button" data-set="${id}"><b>${named(id).name}</b><span data-cost></span></button>`).join('') + (more.length ? '<button type="button" data-do="more"><b>다른 음료</b><span data-other></span></button>' : '');
     $$(root, '[data-others]').innerHTML = more.map(id => `<button type="button" data-set="${id}">${named(id).name}${named(id).group === '차' ? ` <small>${named(id).note}</small>` : ''}</button>`).join('');
-    $$(root, '[data-treats]').innerHTML = l.dessert.map(id => `<button type="button" data-treat="${id}"><span class="ph"><img src="img/${id}.webp" width="256" height="256" alt=""></span><span><b>${named(id).name}</b><span data-cost></span></span></button>`).join('');
+    $$(root, '[data-treats]').innerHTML = l.dessert.map(id => `<button type="button" data-treat="${id}"><span class="ph"><img src="img/${id}.webp" width="336" height="336" alt=""></span><span><b>${named(id).name}</b><span data-cost></span></span></button>`).join('');
     const d = mixList('drink'); $$(root, '[data-mixes]').innerHTML = (d.length > 1 ? row('음료', 'drink', d.map(id => [`drink:${id}`, named(id).name, named(id).name])) : '') + (l.dessert.length > 1 ? row('디저트', 'dessert', l.dessert.map(id => [`dessert:${id}`, named(id).name, named(id).name])) : '');
     const on = BEANS.filter(b => set.beans[b.id].on);
     // 고르신 음료마다 온도와 원두를 바로 아래에서 고릅니다. 고를 것이 없는 쪽은 나오지 않습니다.
-    $$(root, '[data-cups]').innerHTML = d.map(id => { const m = named(id), ts = tempsOf(m), bean = m.bean !== false && draft.split[id][0]; return `<div class="cup" role="group" aria-label="${m.name}" data-cup="${id}"><div class="mi"><div class="nm">${m.name}<span data-n></span></div>${ts.length > 1 ? `<div class="duo">${ts.map(t => mixer(`${id}:${t}`, TEMPS[t], `${m.name} ${TEMPS[t]}`)).join('')}</div>` : `<b>${TEMPS[ts[0]]}만 됩니다</b>`}</div>${bean ? `<div class="pick"><div class="chips" role="group" aria-label="${m.name} 원두">${on.map(b => `<button type="button" data-kb="${id}:${b.id}" aria-pressed="${b.id === bean}">${beanName(b)}</button>`).join('')}</div><p class="sub">${BEANS.find(b => b.id === bean).note}</p></div>` : ''}</div>`; }).join('');
+    $$(root, '[data-cups]').innerHTML = d.map(id => { const m = named(id), ts = tempsOf(m), bean = m.bean !== false && draft.split[id][0]; return `<div class="cup" role="group" aria-label="${m.name}" data-cup="${id}"><div class="mi"><div class="nm">${m.name}<span data-n></span></div>${ts.length > 1 ? `<div class="duo">${ts.map(t => mixer(`${id}:${t}`, TEMPS[t], `${m.name} ${TEMPS[t]}`)).join('')}</div>` : `<b>${TEMPS[ts[0]]}만 됩니다</b>`}</div>${!bean ? '' : draft.brew[id] ? `<div class="pick"><div class="brew" role="group" aria-label="${m.name} 원두 섞기">${on.map(b => mixer(`brew/${id}:${b.id}`, b.short, `${m.name} ${b.short}`)).join('')}</div><p class="sub"><span data-brewed></span><button type="button" class="link" data-brew="${id}">한 가지로</button></p></div>`
+      : `<div class="pick"><div class="chips" role="group" aria-label="${m.name} 원두">${on.map(b => `<button type="button" data-kb="${id}:${b.id}" aria-pressed="${b.id === bean}">${beanName(b)}</button>`).join('')}</div><p class="sub"><span>${BEANS.find(b => b.id === bean).note}</span>${on.length > 1 ? `<button type="button" class="link" data-brew="${id}">원두 섞기</button>` : ''}</p></div>`}</div>`; }).join('');
   }
-  const costOf = (drink, dessert) => named(drink).price + (named(drink).bean === false ? 0 : set.beans[draft.split[drink][0]].extra) + named(dessert).price;
+  const costOf = (drink, dessert) => named(drink).price + (named(drink).bean === false ? 0 : Math.min(...draft.split[drink].map(b => set.beans[b].extra))) + named(dessert).price;
+  const varies = id => named(id).bean !== false && new Set(draft.split[id].map(b => set.beans[b].extra)).size > 1 ? '부터' : ''; // 섞은 원두의 값이 다를 때
   function kits() {
     const q = x => $$(root, x), on = draft.mode === 'set', k = on && draft.kit, d = k ? parts('drink') : {}, s = k ? parts('dessert') : {}, top = o => Object.keys(o).sort((a, b) => o[b] - o[a])[0];
     q('#sets').hidden = !canSet(); q('[data-kit]').hidden = !on; q('[data-drink-box]').hidden = !k; q('[data-kitend]').hidden = !k || !top(d); q('#menu').hidden = q('#sweets').hidden = on; if (!canSet()) return;
     for (const b of root.querySelectorAll('[data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === draft.mode)); if (!on) return;
     const l = kitList(), low = (ids, f) => Math.min(...ids.map(f)), sweet = top(s) || l.dessert[0], extra = Object.keys(d).filter(id => d[id] && !SET_DRINKS.includes(id)), m = q('[data-do=more]');
-    for (const b of root.querySelectorAll('[data-set]')) { b.setAttribute('aria-pressed', String(!!d[b.dataset.set])); const c = $$(b, '[data-cost]'); if (c) c.textContent = `1인 ${won(costOf(b.dataset.set, sweet))}`; }
+    for (const b of root.querySelectorAll('[data-set]')) { b.setAttribute('aria-pressed', String(!!d[b.dataset.set])); const c = $$(b, '[data-cost]'); if (c) c.textContent = varies(b.dataset.set) ? `${won(costOf(b.dataset.set, sweet))}부터` : `1인 ${won(costOf(b.dataset.set, sweet))}`; }
     if (m) { m.setAttribute('aria-pressed', String(extra.length > 0)); m.setAttribute('aria-expanded', String(!!draft.more)); $$(m, '[data-other]').textContent = extra.length ? extra.map(id => named(id).name).join(', ') : `${root.querySelectorAll('[data-others] button').length}가지 보기`; }
     q('[data-others]').hidden = !draft.more;
-    for (const b of root.querySelectorAll('[data-treat]')) { b.setAttribute('aria-pressed', String(!!s[b.dataset.treat])); $$(b, '[data-cost]').textContent = top(d) ? `1인 ${won(costOf(top(d), b.dataset.treat))}` : `1인 ${won(low(l.drink, id => costOf(id, b.dataset.treat)))}부터`; }
+    for (const b of root.querySelectorAll('[data-treat]')) { b.setAttribute('aria-pressed', String(!!s[b.dataset.treat])); $$(b, '[data-cost]').textContent = top(d) ? `1인 ${won(costOf(top(d), b.dataset.treat))}${varies(top(d))}` : `1인 ${won(low(l.drink, id => costOf(id, b.dataset.treat)))}부터`; }
     if (!k) return;
     q('[data-kitsum]').innerHTML = `<b>1인 세트 ${draft.people || 1}명분을 담았습니다.</b>`;
-    for (const e of root.querySelectorAll('[data-cup]')) { const n = d[e.dataset.cup] || 0; e.hidden = !n; $$(e, '[data-n]').textContent = `${n}잔`; }
+    for (const e of root.querySelectorAll('[data-cup]')) { const n = d[e.dataset.cup] || 0; e.hidden = !n; $$(e, '[data-n]').textContent = `${n}잔`;
+      const id = e.dataset.cup, x = $$(e, '[data-brewed]'); if (x) x.innerHTML = BEANS.filter(b => mixAt(`brew/${id}:${b.id}`)).map(b => `${beanName(b)}: ${tempsOf(named(id)).filter(t => draft.qty[`${id}-${t}-${b.id}`]).map(t => `${TEMPS[t]} ${draft.qty[`${id}-${t}-${b.id}`]}`).join(', ')}`).join('<br>'); }
     for (const e of root.querySelectorAll('[data-mix]')) { const i = $$(e, 'input'); if (i !== document.activeElement) i.value = mixAt(e.dataset.mix); }
   }
   const stepper = (key, label, name) => `<div class="st" data-st="${key}">${label ? `<span>${label}</span>` : ''}<button type="button" data-k="${key}" data-d="-1" aria-label="${name} 하나 빼기">−</button><input id="g-${key}" data-k="${key}" inputmode="numeric" maxlength="3" aria-label="${name} 수량"><button type="button" data-k="${key}" data-d="1" aria-label="${name} 하나 더하기">+</button></div>`;
-  const beanName = b => `${b.short}${set.beans[b.id].extra ? ` +${won(set.beans[b.id].extra)}` : ''}`;
   function drinks() {
     const it = itemsOf(set), on = BEANS.filter(b => set.beans[b.id].on), nm = m => `<div class="nm">${m.name}<span>${won(m.price)}</span></div>`;
     const steps = list => `<div class="ct">${list.map(i => stepper(i.key, i.temp ? TEMPS[i.temp] : '', i.label)).join('')}</div>`;
     const off = m => `<div class="nm">${m.name}<span>품절. 지금은 주문받지 않습니다</span></div>`;
-    const row = (m, list) => `<div class="mi"><span class="ph">${m.photo ? `<img src="img/${m.id}.webp" width="256" height="256" alt="" loading="lazy">` : '사진<br>준비 중'}</span>${sold(m.id) ? off(m) : nm(m) + steps(list)}</div>`;
+    const row = (m, list) => `<div class="mi"><span class="ph">${m.photo ? `<img src="img/${m.id}.webp" width="336" height="336" alt="" loading="lazy">` : '사진<br>준비 중'}</span>${sold(m.id) ? off(m) : nm(m) + steps(list)}</div>`;
     const pick = (m, n, bean) => `<div class="pick" data-pick="${m.id}-${bean}"><div class="chips" role="group" aria-label="${m.name} 원두">${on.map(b => `<button type="button" data-bean="${m.id}:${n}:${b.id}" aria-pressed="${b.id === bean}" ${b.id !== bean && draft.split[m.id].includes(b.id) ? 'disabled' : ''}>${beanName(b)}</button>`).join('')}</div><p class="sub"><span>${BEANS.find(b => b.id === bean).note}</span>${n === draft.split[m.id].length - 1 && n < on.length - 1 ? `<button type="button" class="link" data-split="${m.id}">원두 나누기</button>` : ''}</p></div>`;
     // 이름과 가격, HOT, ICE를 한 줄에 둡니다. 한쪽만 되는 음료는 다른 칸을 비웁니다.
     const duo = list => `<div class="duo">${list.map(i => stepper(i.key, TEMPS[i.temp], i.label).replace('class="st"', `class="st ${i.temp}"`)).join('')}</div>`;
@@ -353,7 +359,10 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   root.addEventListener('click', async e => {
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset, flip = (a, x) => a.includes(x) ? a.filter(y => y !== x) : [...a, x];
     if (d.k && d.d) { draft.qty[d.k] = clamp((draft.qty[d.k] || 0) + Number(d.d)); if (!d.k.includes('-')) draft.each = false; }
-    else if (d.set) { pickSet(d.set); $$(root, SET_DRINKS.includes(d.set) ? `[data-set="${d.set}"]` : '[data-do=more]')?.focus({ preventScroll: true }); } else if (d.treat) pickTreat(d.treat); else if (d.kb) { const [id, to] = d.kb.split(':'); draft.split[id] = [to]; fillKit(); sets(); $$(root, `[data-kb="${d.kb}"]`).focus({ preventScroll: true }); } else if (d.mx) mixTo(d.mx, mixAt(d.mx) + Number(d.by));
+    else if (d.set) { pickSet(d.set); $$(root, SET_DRINKS.includes(d.set) ? `[data-set="${d.set}"]` : '[data-do=more]')?.focus({ preventScroll: true }); } else if (d.treat) pickTreat(d.treat); else if (d.kb) { const [id, to] = d.kb.split(':'); draft.split[id] = [to]; delete draft.brew[id]; fillKit(); sets(); $$(root, `[data-kb="${d.kb}"]`).focus({ preventScroll: true }); } else if (d.brew) {
+      const id = d.brew, l = BEANS.filter(x => set.beans[x.id].on).map(x => x.id), was = draft.split[id][0]; if (draft.brew[id]) { const c = beansIn(id, parts('drink')[id] || 1); draft.split[id] = [Object.keys(c).sort((a, b) => c[b] - c[a])[0]]; delete draft.brew[id]; } else draft.brew[id] = { [was]: 1, [l.find(x => x !== was)]: 1 };
+      fillKit(); sets(); $$(root, `[data-brew="${id}"]`).focus({ preventScroll: true });
+    } else if (d.mx) mixTo(d.mx, mixAt(d.mx) + Number(d.by));
     else if (d.mode) { mode(d.mode); $$(root, `[data-mode="${d.mode}"]`)?.focus({ preventScroll: true }); } else if (d.do === 'more') draft.more = !draft.more; else if (d.go) return go(Number(d.go)); else if (d.do === 'back') return go(draft.step - 1);
     else if (d.p) people(Math.max(1, (draft.people || 0) + Number(d.p))); else if (d.n) people(d.n);
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
