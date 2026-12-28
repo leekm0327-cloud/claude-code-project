@@ -16,7 +16,7 @@ export const MENU = [
   { id: 'som', name: '솜', price: 6000, kind: 'drink', group: '차', bean: false, note: '호지차 블렌드' },
   { id: 'mos', name: '모시', price: 6000, kind: 'drink', group: '차', bean: false, note: '캐모마일 블렌드' },
   { id: 'fpl', name: '플레인 휘낭시에', price: 3200, kind: 'dessert', photo: true },
-  { id: 'fsc', name: '솔티 카라멜 휘낭시에', price: 3600, kind: 'dessert', photo: true }, // 플레인 사진에 카라멜색을 입힌 임시 사진. 실제 사진을 찍으면 img/fsc.webp 를 바꿀 것
+  { id: 'fsc', name: '솔티 카라멜 휘낭시에', price: 3600, kind: 'dessert' }, // 사진을 찍으면 img/fsc.webp 로 넣고 photo: true
   { id: 'fal', name: '로스티드 아몬드 휘낭시에', price: 3800, kind: 'dessert', photo: true },
   { id: 'fac', name: '애플 시나몬 크럼블 휘낭시에', price: 4000, kind: 'dessert', photo: true },
   { id: 'teg', name: '에그 타르트', price: 3400, kind: 'dessert', photo: true },

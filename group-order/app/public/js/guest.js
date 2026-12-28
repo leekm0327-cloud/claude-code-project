@@ -172,7 +172,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     $$(root, '[data-modes]').innerHTML = `<button type="button" data-mode="set"><b>1인 세트</b><em>음료 + 디저트 하나씩</em><span>${won(low(l.drink, price) + low(l.dessert, price))}부터</span></button><button type="button" data-mode="menu"><b>하나씩 고르기</b><em>음료만 주문해도 좋아요</em><span>${won(low(l.drink, price))}부터</span></button>`;
     $$(root, '[data-sets]').innerHTML = quick.map(id => `<button type="button" data-set="${id}"><b>${named(id).name}</b><span data-cost></span></button>`).join('') + (more.length ? '<button type="button" data-do="more"><b>다른 음료</b><span data-other></span></button>' : '');
     $$(root, '[data-others]').innerHTML = more.map(id => `<button type="button" data-set="${id}">${named(id).name}${named(id).group === '차' ? ` <small>${named(id).note}</small>` : ''}</button>`).join('');
-    $$(root, '[data-treats]').innerHTML = l.dessert.map(id => `<button type="button" data-treat="${id}"><span class="ph"><img src="img/${id}.webp" width="336" height="336" alt=""></span><span><b>${named(id).name}</b><span data-cost></span></span></button>`).join('');
+    $$(root, '[data-treats]').innerHTML = l.dessert.map(id => `<button type="button" data-treat="${id}"><span class="ph"><img src="img/${id}.webp?2" width="336" height="336" alt=""></span><span><b>${named(id).name}</b><span data-cost></span></span></button>`).join('');
     const d = mixList('drink'); $$(root, '[data-mixes]').innerHTML = (d.length > 1 ? row('음료', 'drink', d.map(id => [`drink:${id}`, named(id).name, named(id).name])) : '') + (l.dessert.length > 1 ? row('디저트', 'dessert', l.dessert.map(id => [`dessert:${id}`, named(id).name, named(id).name])) : '');
     const on = BEANS.filter(b => set.beans[b.id].on);
     // 고르신 음료마다 온도와 원두를 바로 아래에서 고릅니다. 고를 것이 없는 쪽은 나오지 않습니다.
@@ -201,7 +201,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     const it = itemsOf(set), on = BEANS.filter(b => set.beans[b.id].on), nm = m => `<div class="nm">${m.name}<span>${won(m.price)}</span></div>`;
     const steps = list => `<div class="ct">${list.map(i => stepper(i.key, i.temp ? TEMPS[i.temp] : '', i.label)).join('')}</div>`;
     const off = m => `<div class="nm">${m.name}<span>품절. 지금은 주문받지 않습니다</span></div>`;
-    const row = (m, list) => `<div class="mi"><span class="ph">${m.photo ? `<img src="img/${m.id}.webp" width="336" height="336" alt="" loading="lazy">` : '사진<br>준비 중'}</span>${sold(m.id) ? off(m) : nm(m) + steps(list)}</div>`;
+    const row = (m, list) => `<div class="mi"><span class="ph">${m.photo ? `<img src="img/${m.id}.webp?2" width="336" height="336" alt="" loading="lazy">` : '사진<br>준비 중'}</span>${sold(m.id) ? off(m) : nm(m) + steps(list)}</div>`;
     const pick = (m, n, bean) => beanBox(n === draft.split[m.id].length - 1 && n < on.length - 1 || !n ? '원두' : '', n === draft.split[m.id].length - 1 && n < on.length - 1 ? `<button type="button" class="link" data-split="${m.id}">나눠 담기</button>` : '', beanTiles(m.name, on, b => `data-bean="${m.id}:${n}:${b.id}" aria-pressed="${b.id === bean}" ${b.id !== bean && draft.split[m.id].includes(b.id) ? 'disabled' : ''}`), `data-pick="${m.id}-${bean}"`);
     // 이름과 가격, HOT, ICE를 한 줄에 둡니다. 한쪽만 되는 음료는 다른 칸을 비웁니다.
     const duo = list => `<div class="duo">${list.map(i => stepper(i.key, TEMPS[i.temp], i.label).replace('class="st"', `class="st ${i.temp}"`)).join('')}</div>`;
