@@ -10,7 +10,7 @@
 | `group-order/src/build.py` | 인쇄물의 문구와 디자인. 글이나 숫자는 여기서 고칩니다 |
 | `group-order/src/pdf.js` | 화면을 PDF로 뽑고 넘친 글자가 있는지 확인합니다 |
 | `group-order/src/card.py`, `card.js`, `card_svg.js` | 가져가는 카드 시리즈(세로 50x90mm, 재단 여백 1mm). 앞면 네 가지에 같은 뒷면. 인쇄용은 `print/니트커피_카드_1`부터 `4`까지, 직접 고치는 SVG는 `print/카드_편집용/`(글꼴 Pretendard, Archivo 필요). |
-| `group-order/src/screen.py`, `screen.js` | 카드와 같은 그림체의 4단 병풍 소개서(한 면 100x210mm, 재단 여백 3mm). 메뉴와 가격은 주문 사이트의 목록을 읽습니다. 결과는 `print/니트커피_단체주문_병풍소개서.pdf`. |
+| `group-order/src/screen.py`, `screen.js`, `screen_svg.js` | 카드와 같은 그림체의 4단 병풍 소개서(한 면 100x210mm, 재단 여백 3mm). 확정한 색은 딥그린이라 셋 다 뒤에 `green`을 붙여 실행합니다. 가격은 주문 사이트의 목록을 읽습니다. 결과는 `print/니트커피_단체주문_병풍소개서.pdf`와 `print/병풍소개서_편집용/`. |
 | `group-order/app/` | 주문, 결제, 채팅 시스템. 손님 화면은 `/`, 매장 화면은 `/shop` |
 | `group-order/later/` | 포장 방법을 정한 뒤 다시 쓸 3D 포장 그림. 지금은 쓰지 않습니다 |
 | `group-order/photos/cutouts/` | 디저트 배경을 지운 원본 크기 사진(PNG). 나중에 포장 예시를 합성할 때 씁니다. 파일 이름은 `menu.js`의 메뉴 번호와 같습니다 |
