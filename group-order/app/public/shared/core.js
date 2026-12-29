@@ -283,7 +283,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       }
       else if (action === 'make') move(['paid'], 'making', '음료와 디저트를 준비하기 시작했습니다.');
       else if (action === 'ready') { need(o, 'paid', 'making'); if (o.way === 'pickup') plan(o, 'ready'); move(['paid', 'making'], 'ready', o.way === 'delivery' ? '포장을 마쳤습니다. 곧 출발합니다.' : `포장을 마쳤습니다. 매장에서 받아 가세요.`); }
-      else if (action === 'out') { if (o.way !== 'delivery') stop('배달 주문이 아닙니다.'); need(o, 'ready'); plan(o, 'out'); move(['ready'], 'out', '배달을 출발했습니다. 걸어서 10분 안에 도착합니다.'); }
+      else if (action === 'out') { if (o.way !== 'delivery') stop('배달 주문이 아닙니다.'); need(o, 'ready'); plan(o, 'out'); move(['ready'], 'out', '배달을 출발했습니다. 약속한 시간에 맞춰 도착하겠습니다.'); }
       else if (action === 'done') move(['ready', 'out'], 'done', `전달을 마쳤습니다. 빠진 것이 있으면 이곳에 바로 알려 주세요.${settings().review.on ? ` 후기를 남겨 주시면 다음 주문에 쓰실 ${won(settings().review.amount)} 쿠폰을 드립니다.` : ''}`);
       else if (action === 'noshow') {
         need(o, 'ready', 'paid', 'making');
