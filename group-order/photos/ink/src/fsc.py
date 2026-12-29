@@ -3,7 +3,7 @@
 진열된 솔티 카라멜처럼 갈라진 데 없이 진한 갈색으로 졸아든 반짝이는 겉면으로 바꿉니다. 실물 사진이 생기면 바꿔 주세요. 말돈 소금이 세로 한 줄인 것은 매장에서 알려 준 모습입니다."""
 import sys, numpy as np, cv2
 from PIL import Image
-rng = np.random.default_rng(11); G = lambda a, s: cv2.GaussianBlur(a, (0, 0), s)
+rng = np.random.default_rng(5); G = lambda a, s: cv2.GaussianBlur(a, (0, 0), s)
 im = np.asarray(Image.open(sys.argv[1]).convert('RGB')).astype(np.float32) / 255; H, W = im.shape[:2]
 lum = im @ np.array([.3, .59, .11], np.float32); warm = im[..., 0] - im[..., 2]
 m = (warm > .07).astype(np.uint8); m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((25, 25))); m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((9, 9)))
@@ -53,9 +53,9 @@ grain = np.exp(np.clip(t, -2.6, 2.6) * .27); glint = np.clip(t - 1.25, 0, 2) * n
 col = al * (.12 + 1.42 * dif ** 1.35 * grain)[..., None] + (gloss * (.15 * spec ** 16 * grain ** 2 + .30 * glint))[..., None] * np.array([1, .87, .76])
 col *= 1.16
 # 말돈 소금을 가운데에 세로 한 줄로 얹습니다. 납작하고 큰 결정과 깨진 조각을 기울여 쌓아 높이를 만들고, 그 높이에서 빛과 그림자를 계산합니다. 얇은 곳은 바탕이 비칩니다.
-K = 5; X0, X1, Y0, Y1 = x + w // 2 - 34, x + w // 2 + 34, y + 14, y + h - 14; sw, sh = (X1 - X0) * K, (Y1 - Y0) * K
+K = 5; X0, X1, Y0, Y1 = x + w // 2 - 88, x + w // 2 + 88, y + 10, y + h - 10; sw, sh = (X1 - X0) * K, (Y1 - Y0) * K
 gy, gx = np.mgrid[0:sh, 0:sw].astype(np.float32) / K; hgt = np.zeros((sh, sw), np.float32); thick = hgt.copy(); idn = hgt.copy(); edg = hgt.copy()
-wave = np.interp(np.linspace(0, 1, h), np.linspace(0, 1, 9), rng.normal(0, 2.0, 9)); wob = [G(rng.standard_normal((sh, sw)).astype(np.float32), s) for s in (4, 11)]; wob = wob[0] / wob[0].std() * .10 + wob[1] / wob[1].std() * .22
+wave = np.interp(np.linspace(0, 1, h), np.linspace(0, 1, 9), rng.normal(0, 3.4, 9)); wob = [G(rng.standard_normal((sh, sw)).astype(np.float32), s) for s in (4, 11)]; wob = wob[0] / wob[0].std() * .10 + wob[1] / wob[1].std() * .22
 def flake(px, py, r, whole):
     px -= X0; py -= Y0; e = r * 1.6 + 1; sl = slice(max(0, int((py - e) * K)), int((py + e) * K)), slice(max(0, int((px - e) * K)), int((px + e) * K))
     dx, dy = gx[sl] - px, gy[sl] - py
@@ -69,10 +69,16 @@ def flake(px, py, r, whole):
     zf = low * .8 + r * .20 + tx * dx + ty * dy - cup; ins = (d > 0) & (zf + r * .12 > hgt[sl])
     hgt[sl] = np.where(ins, np.maximum(zf, .15), hgt[sl]); thick[sl] = np.where(ins, np.clip(thick[sl] * .6 + rng.uniform(.50, .85), 0, 1), thick[sl])
     idn[sl] = np.where(ins, rng.uniform(-1, 1), idn[sl]); edg[sl] = np.where(ins, np.exp(-d * r / .35), edg[sl])
-def lay(count, lo, hi, spread, whole):
+# 손으로 집어 뿌린 것처럼: 뭉친 곳과 성긴 곳이 있고, 줄의 폭이 들쭉날쭉하고, 몇 조각은 옆으로 튑니다.
+sp_ = np.linspace(0, 1, 200); dens = np.full(200, .30)
+for c_ in np.cumsum(rng.uniform(.07, .17, 12)): dens += rng.uniform(.4, 1.5) * np.exp(-((sp_ - c_) / rng.uniform(.018, .05)) ** 2)
+wide = np.interp(sp_, np.linspace(0, 1, 11), rng.uniform(.6, 1.7, 11)); cdf = np.cumsum(dens) / dens.sum()
+def lay(count, lo, hi, spread, whole, stray):
     for i in range(count):
-        b = .09 + .82 * (i + rng.uniform(-.2, 1.2)) / count; flake(x + w / 2 + wave[int(np.clip(b, 0, .99) * h)] + rng.normal(0, spread), y + b * h, rng.uniform(lo, hi), rng.random() < whole)
-lay(130, .8, 1.9, 7.0, 0); lay(90, 2.2, 4.4, 5.6, .2); lay(34, 5.8, 9.2, 3.2, .55); lay(44, 1.4, 3.4, 5.2, 0)
+        b = float(np.interp(rng.random(), cdf, sp_)); k = int(b * 199); off = rng.normal(0, spread) * wide[k]
+        if rng.random() < stray: off = rng.choice([-1, 1]) * (6 + rng.exponential(13))
+        b = .07 + .86 * b + rng.normal(0, .008); flake(x + w / 2 + wave[int(np.clip(b, 0, .99) * h)] + np.clip(off, -70, 70), y + b * h, lo + (hi - lo) * rng.random() ** 1.5, rng.random() < whole)
+lay(170, .7, 2.0, 9.5, 0, .30); lay(95, 2.0, 4.6, 7.5, .2, .14); lay(36, 5.2, 9.4, 5.6, .5, .07); lay(45, 1.4, 3.6, 7.0, 0, .12)
 hs = G(hgt, .9); sn = np.dstack([-cv2.Sobel(hs, 5, 1, 0) / 8 * K, -cv2.Sobel(hs, 5, 0, 1) / 8 * K, np.ones_like(hs)]); sn /= np.linalg.norm(sn, axis=2, keepdims=True)
 sun = np.zeros_like(hgt); stepL = L[:2] / np.linalg.norm(L[:2]); rise = L[2] / np.linalg.norm(L[:2])  # 빛 쪽으로 걸어가며 가려지는지 봅니다.
 for i in range(1, 60):
