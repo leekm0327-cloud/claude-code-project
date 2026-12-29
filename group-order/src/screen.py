@@ -3,12 +3,15 @@
 # 색은 PAL에 있는 안마다 하나씩 build/screen/<이름>/에 만듭니다. 이름을 붙이면 그 안만 만듭니다: python3 src/screen.py green
 import json,re,subprocess,sys
 import card as c
+from shapely.geometry import MultiPoint
 from card import P,G,LG,K,S,INK,TONE,R,np,random,Image,rotate,Polygon,shp,curve,ell,iced,hot,tart,fin,latte,plate,ptart,pfin,city,cloud,halo,arm
 B=R+'/build/screen/'; c.os.makedirs(B,exist_ok=True)
 PAL={'green':('#1F3329','#EEEADD','#B9C2A4','#D6AC6C'),'navy':('#1B2A41','#D5DDE1','#9DB0BE','#D9AF74'),'wine':('#54182A','#EFE1D6','#D3A99A','#D8A562'),'clay':('#3A1D12','#D9A98A','#BF8262','#EBC79B'),'kraft':(INK,K,TONE,TONE)} # 선, 바탕, 중간색, 구운 디저트
+LIGHT,DEEP='#E9C88C','#B27E3F' # 구운 색의 밝은 곳과 짙은 곳
 FOOD='#C3AF7E' # 디저트에만 쓰는 자리 표시 색. 옷이나 화면 색이 바뀌어도 디저트는 구운 색으로 둡니다.
 def baked(f): return lambda *a,**k:f(*a,**k).replace(TONE,FOOD)
 for _n in('fin','tart','pfin'): setattr(c,_n,baked(getattr(c,_n)))
+_f=c.fin; c.fin=lambda *a,**k:_f(*a,**k).replace(K,LIGHT) # 가운데는 흰색 대신 밝은 구운 색
 fin,tart,pfin=c.fin,c.tart,c.pfin
 USE=sys.argv[1:] or list(PAL)
 U=2.08 # 1mm에 그림 단위 2.08. 카드 한 장의 그림 폭(208)이 한 면이 됩니다.
@@ -117,9 +120,45 @@ def cover(): return cloud(14,118,30)+cloud(164,104,26)+city(250,CV)+P('M-4 250H2
 won2=lambda n:f'{n:,}'
 EGG=m['ame']['price']+m['teg']['price']; TWO=SETP+m['fpl']['price']
 assert min(x['price'] for x in M['MENU'] if x['kind']=='drink')==m['ame']['price']
-def pair(): # 1인 세트 하나: 컵 하나와 디저트 하나를 크게
-    y=322; o=hot(21,y-130,102,130)+plate(153,y-11,47,.22)+pfin(153,y-22,35,72,'plain',78,.5,11)
-    return o+P(f'M-8 {y}H216',1.4,s=K)
+def grain(rn,g,n,f,a,b): # 구운 결
+    x0,y0,x1,y1=g.bounds; t=''
+    while n:
+        x,y=rn.uniform(x0,x1),rn.uniform(y0,y1)
+        if g.contains(c.Point(x,y)): t+=f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{rn.uniform(a,b):.2f}" fill="{f}" stroke="none"/>'; n-=1
+    return t
+fl=lambda g,f:f'<path d="{c.d(g)}" fill="{f}" stroke="none"/>'
+def loaf(): # 비스듬히 본 휘낭시에. 납작한 금괴 모양에 가운데가 배꼽처럼 길게 부풀어 터진 윗면. 길이 78, 바닥 y=10
+    rn=random.Random(11); rd=lambda p,q:Polygon(p).buffer(-q).buffer(q)
+    T0=[(0,0),(62,0),(78,-19),(16,-19)]; top=rd(T0,1.6)
+    dome=c.blob([(12,-7.4),(17,-12.4),(24,-18),(31,-21.6),(38,-23.4),(46,-23),(54,-20.6),(62,-16.6),(65.4,-12.4),(61,-8),(52,-5),(41,-3.4),(29,-3.6),(18,-5)])
+    body=rd(list(MultiPoint(T0+[(2.6,10),(59.6,10),(75,-8.4)]).convex_hull.exterior.coords)[:-1],1.6)
+    o=shp(body.union(dome),1.5,DEEP)+fl(top,FOOD)+grain(rn,body.difference(top.buffer(1)).buffer(-1.2),70,FOOD,.2,.5)
+    o+=grain(rn,top.buffer(-.8),150,DEEP,.2,.5)+fl(dome,FOOD)
+    hi=c.blob([(17,-11.4),(24,-17.4),(31,-21),(38,-22.6),(46,-22.2),(54,-19.8),(61,-16),(62,-13),(55,-10.6),(48,-9),(41,-8.4),(34,-7),(27,-8),(21,-8.6)]).intersection(dome); o+=fl(hi,LIGHT)
+    o+=grain(rn,dome.difference(hi.buffer(-1.4)).buffer(-.6),70,DEEP,.18,.42)+grain(rn,hi.buffer(-1),46,FOOD,.25,.6)
+    # 길게 터진 자리: 가장자리가 거칠고 속은 짙게
+    xs=np.linspace(22,58,19); m=[-13.4-2.2*np.sin((x-20)/38*np.pi)+rn.uniform(-.75,.75) for x in xs]; w=[1.9*np.sin((x-21)/38*np.pi)**.7*rn.uniform(.55,1.25) for x in xs]
+    crack=Polygon([(x,a-b) for x,a,b in zip(xs,m,w)]+[(x,a+b*.7) for x,a,b in list(zip(xs,m,w))[::-1]]).buffer(.18)
+    o+=fl(crack,DEEP)+P('M'+'L'.join(f'{x:.2f} {a-b:.2f}' for x,a,b in zip(xs,m,w)),.6)
+    for k,dx,dy in((5,-2.4,-3.4),(11,2.2,-3),(8,1.6,4),(14,2.8,2.6)): x,y=xs[k],m[k]+w[k]*(.7 if dy>0 else -1); o+=curve([(x,y),(x+dx*.35,y+dy*.55),(x+dx,y+dy)],.45)
+    return o+curve([(12,-7.4),(17,-12.4),(22.4,-16.9)],.55,DEEP)+curve([(18,-5),(29,-3.6),(41,-3.4),(52,-5),(61,-8),(65.4,-12.4),(63,-15.8)],.55,DEEP)
+def eggtart(): # 비스듬히 본 에그 타르트. 겹겹이 물결치는 테두리와 군데군데 탄 윗면. 너비 54, 바닥 y=17
+    rn=random.Random(5); T=np.linspace(0,2*np.pi,241)
+    ring=lambda a,b,w,dy=0:[(a*(1+w*np.cos(11*t+.4))*np.cos(t),b*(1+w*np.cos(11*t+.4))*np.sin(t)+dy) for t in T[:-1]]
+    rim=Polygon(ring(25.4,12.6,.05)); base=Polygon(ring(19,7,.015,10)); side=MultiPoint([q for q in rim.exterior.coords if q[1]>4.5]+list(base.exterior.coords)).convex_hull.union(rim)
+    o=shp(side,1.5,DEEP); g=side.difference(rim.buffer(.8)).buffer(-1.1); face=max(getattr(g,'geoms',[g]),key=lambda q:q.area).buffer(.6)
+    def cut(g,w,f):
+        g=g.intersection(face); return ''.join(P('M'+'L'.join(f'{x:.2f} {y:.2f}' for x,y in q.coords),w,s=f) for q in getattr(g,'geoms',[g]) if q.length>2.4)
+    for k in(.2,.4,.6,.8): o+=cut(c.LineString([q for q in ring(25.4-6.4*k,12.6-5.6*k,.05*(1-k*.6),10*k)[8:113]]),.5,FOOD)
+    for n in range(12): t=(n+.5)*2*np.pi/11-.4/11; o+=cut(c.LineString([(25.4*np.cos(t),12.6*np.sin(t)),(19*np.cos(t),7*np.sin(t)+10)]),.6,'currentColor') if np.sin(t)>.05 else ''
+    o+=shp(rim,.8,FOOD)+''.join(P('M'+'L'.join(f'{x:.2f} {y:.2f}' for x,y in ring(25.4-a,12.6-a*.56,.05*(1-a*.08)))+'Z',.5,s=DEEP) for a in(1.4,2.7,4))
+    fill=Polygon(ring(20,9.2,.028,.4)); o+=shp(fill,.8,LIGHT)+fl(fill.buffer(-.4).difference(Polygon(ring(19,8.2,.02,1.5))),FOOD)
+    for x,y,a,b in((-9,-2.2,4.6,1.7),(3,-4.2,3.6,1.1),(11,.6,3,1.5),(-1.6,3.4,4.4,1.5),(-13,2.4,1.7,.8),(6.6,5.2,1.8,.7),(1,-.6,1.2,.5),(12.4,-3.6,1.3,.5),(-5,6.6,1.6,.5)): # 탄 자국은 가장자리가 번지게
+        z=np.linspace(0,6.28,10)[:-1]; q=[rn.uniform(.72,1.25) for _ in z]; g=lambda e:c.blob([(x+(a*u+e)*np.cos(v),y+(b*u+e*.6)*np.sin(v)) for u,v in zip(q,z)],6).intersection(fill.buffer(-.5)); o+=fl(g(1.3),FOOD)+fl(g(.2),DEEP)+fl(g(-.32*a),S)
+    return o+grain(rn,fill.buffer(-1.4),26,FOOD,.2,.45)
+def pair(): # 1인 세트: 컵 하나와 고를 수 있는 디저트 두 가지
+    y=322; o=hot(21,y-132,100,132)+plate(140,y-10.5,63,.165)
+    return o+G(174.4,y-25,1.06,eggtart())+G(80,y-16.6,.97,loaf())+P(f'M-8 {y}H216',1.4,s=K)
 art=lambda b,vb,st:f'<svg class="a" style="{st}" viewBox="{vb}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">{b}</svg>'
 def outside():
     mx=[list(z) for z in c.segno.make('https://order.knitcoffee.co.kr/?from=intro',error='m',micro=False).matrix]; n=len(mx)
@@ -127,7 +166,7 @@ def outside():
     p1=art(cloud(18,34,26)+cloud(150,22,24)+city(100,BV)+P('M-8 100H208',.4)+G(0,-97,1,put(c.me_side(),44,.4))+G(80,106-FL*.62,.62,fit(van(0),.62,1))+P('M-8 106H208',.9)+L('M-8 108.4H208'),"0 0 208 436.8","left:0;top:0;width:100mm;height:210mm")
     p1+='<h2>PICK UP &amp; DELIVERY</h2>'+rows([('매장에서 가져가기','한 잔부터'),('배달','12만원부터, 배달비 없음'),('배달하는 곳','니트커피 주변 어디든 환영'),('월요일부터 금요일','07:00 - 20:00'),('토요일, 공휴일','09:00 - 20:00'),('일요일','09:00 - 18:00')],'d1')+'<p class="h">주문 마감</p>'+rows([('음료 49잔까지','받으시기 3시간 전'),('음료 50잔부터','전날 오후 3시'),('디저트가 있으면','전날 낮 12시'),('문 연 뒤 3시간 안에 받으시면','전날 오후 5시')],'dd')
     p1+='<p class="tx cx">음료만 주문하셨다면 받으시기 2시간 전까지, 디저트가 있으면 전날 오후 3시까지 취소하실 때 전액 환불해 드립니다.</p>'+qs+'<p class="ad"><strong>QR을 찍고 편하게<br>단체주문하세요</strong><b>order.knitcoffee.co.kr</b><br>070-7717-0613<br>서울 중구 소월로2길 30, 상가동 107호</p>'
-    p2=f'<h2>SET FOR ONE</h2><p class="big">1인 세트</p><p class="sb">음료 한 잔과 디저트 하나를<br>한 분 몫으로 준비합니다</p>'+art(pair(),"0 0 208 436.8",f"left:0;top:0;width:100mm;height:210mm;color:{INK}")+f'<p class="pr"><small>한 분</small>{won2(SETP)}<small>원부터</small></p>'
+    p2=f'<h2>SET FOR ONE</h2><p class="big">1인 세트</p><p class="sb">음료 한 잔에 휘낭시에나<br>에그 타르트 하나를 드립니다</p>'+art(pair(),"0 0 208 436.8",f"left:0;top:0;width:100mm;height:210mm;color:{INK}")+f'<p class="pr"><small>한 분</small>{won2(SETP)}<small>원부터</small></p>'
     tl=lambda n,a,b:f'<div><img src="file://{R}/photos/screen/{n}.jpg"><b>{a}</b><span>{b}</span></div>' # 사진은 screen_photo.py
     p3='<h2>MIX &amp; MATCH</h2><p class="h h1">디저트를 고르고</p><div class="tl">'+tl('fpl','플레인 휘낭시에',won(SETP))+tl('teg','에그 타르트',won(EGG))+'</div>'
     p3+=f'<p class="h h2k">음료는 자유롭게</p><p class="tx t2">음료 {nd}종을 한 분 한 분 다르게 고르실 수 있습니다. HOT과 ICE, 원두도 섞을 수 있어 취향이 달라도 한 번에 주문하실 수 있습니다.</p><p class="h h3k">인원별 금액</p><div class="tb"><p><span>인원</span><span>플레인 휘낭시에</span><span>에그 타르트</span></p>'+''.join(f'<p><b>{n}명</b><b>{won(SETP*n)}</b><b>{won(EGG*n)}</b></p>' for n in(10,20,30,50))+'</div><p class="note n2">아메리카노로 고르셨을 때의 금액입니다.</p>'
