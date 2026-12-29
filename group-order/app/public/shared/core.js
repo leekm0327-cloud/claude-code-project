@@ -9,12 +9,13 @@ export const STATUS = {
 };
 export const PROOFS = ['카드 영수증', '현금영수증', '세금계산서', '필요 없음'];
 // 현금영수증과 세금계산서는 계좌이체로 결제했을 때만 발행합니다. 카드로 결제하면 카드 영수증이 대신합니다.
-export const byHand = o => ['현금영수증', '세금계산서'].includes(o.proof) && !o.payment?.method?.startsWith('카드');
+// payment.cash: KCP가 현금영수증을 이미 발행했으면 { no }, 발행했는지 모르면 {}
+export const byHand = o => !o.payment?.cash?.no && ['현금영수증', '세금계산서'].includes(o.proof) && !o.payment?.method?.startsWith('카드');
 // 매장이 직접 결제받을 때의 방법
 export const HAND_PAID = ['계좌 입금', '카드 (매장 결제)'];
 export const LIVE = ['paid', 'making', 'ready', 'out'];
 export const FAQ = {
-  '배달되나요?': `12만원부터 매장에서 걸어서 10분 안은 배달비 없이 가져다드립니다. 더 먼 곳은 건물 이름을 남겨 주시면 확인해 드립니다.`,
+  '배달되나요?': '네, 니트커피 주변이라면 어디든 반갑게 가져다드립니다. 12만원부터 주문하실 수 있고 배달비는 없습니다.',
   '오늘 주문되나요?': '음료 49잔까지는 받으실 시간 3시간 전에 주문하시면 됩니다. 50잔부터는 전날 오후 3시, 디저트가 있으면 전날 낮 12시까지입니다.',
   '세금계산서 되나요?': '네. 계좌이체로 결제하시고 세금계산서를 고르시면 됩니다. 카드로 결제하시면 카드 영수증이 세금계산서를 대신합니다.',
   '취소하면 환불되나요?': '음료만 주문하셨다면 받으실 시간 2시간 전, 디저트가 있으면 전날 오후 3시까지 전액 환불해 드립니다.',
@@ -223,7 +224,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); for (const k in SENDS) if (SENDS[k].due(o)) syncSend(o.id, k).catch(() => {}); else if (unseen(o[k])) syncSeen(o.id, k).catch(() => {}); return o; };
   const confirmPayment = (...x) => settle(...x).then(kick);
   // ref: 결제창을 열 때마다 새로 붙인 번호. 승인을 요청하기 전에 hold를 남겨, 답을 못 받거나 서버가 꺼져도 두 번 결제되지 않게 합니다.
-  const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, ...(p.direct && { direct: true }), at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.`); return o; };
+  const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, ...(p.direct && { direct: true }), ...(p.cash && { cash: p.cash }), at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.${p.cash?.no ? ' 현금영수증도 발행되었습니다.' : ''}`); return o; };
   const settle = (id, amount, ref, approve) => lock(find(id).id, async () => {
     const o = find(id);
     if (o.payment?.ref === ref) return o;
@@ -297,7 +298,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
         await giveBack(o, amount, reason);
         if (o.payment.refunded === o.payment.amount && o.status !== 'done') o.status = 'cancelled';
         plan(o, 'refund', reason, amount); tell(o, `${won(amount)}을 환불합니다. ${reason}`);
-      } else if (action === 'proof') { need(o, ...LIVE, 'done'); o.proofDone = true; tell(o, `${o.proof}${o.proof === '현금영수증' ? '을' : '를'} 발행했습니다.`); }
+      } else if (action === 'proof') { need(o, ...LIVE, 'done'); if (o.proofDone || !byHand(o)) stop('이미 발행했거나 따로 발행할 증빙이 없습니다.', 409); o.proofDone = true; tell(o, `${o.proof}${o.proof === '현금영수증' ? '을' : '를'} 발행했습니다.`); }
       else stop('알 수 없는 요청입니다.');
       return o;
     });
@@ -308,7 +309,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     for (const o of store.all()) {
       if (locks.has(o.id)) continue;
       if (o.status === 'pay' && !o.hold && t > (o.closeAt || o.deadline)) { o.status = 'expired'; plan(o, 'no', '결제 마감까지 결제가 확인되지 않았습니다.'); tell(o, '결제 시한이 지나 주문이 취소되었습니다. 시간을 바꿔 다시 주문하실 수 있습니다.'); }
-      if (o.status === 'review' && t > when(o) - HOUR) { o.status = 'cancelled'; plan(o, 'no', '매장에서 제때 확인하지 못했습니다. 죄송합니다.'); tell(o, '매장에서 제때 확인하지 못해 주문을 받지 못했습니다. 죄송합니다. 시간을 바꿔 다시 주문하시거나 070-7717-0613으로 전화해 주세요.'); }
+      if (o.status === 'review' && t > when(o) - HOUR) { o.status = 'cancelled'; plan(o, 'no', '매장에서 제때 확인하지 못했습니다. 죄송합니다.'); tell(o, '매장에서 제때 확인하지 못해 주문을 받지 못했습니다. 죄송합니다. 시간을 바꿔 다시 주문하시거나 010-8412-0613으로 전화해 주세요.'); }
       if (o.status === 'review' && t > when(o) - 2 * HOUR && notify?.shops && o.alert?.kind !== 'late') { ring(o, 'late'); store.save(o); } // 자동으로 닫히기 한 시간 전에 한 번 더
       if (o.status === 'ready' && o.way === 'pickup' && !o.reminded && t >= when(o) + 10 * MINUTE) { o.reminded = true; tell(o, `주문하신 메뉴가 준비되어 있습니다. ${say(noShowAt(o))}까지 보관합니다. 늦으시면 이곳에 알려 주세요.`); }
       kick(o);
