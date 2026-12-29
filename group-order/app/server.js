@@ -1,6 +1,6 @@
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
@@ -41,6 +41,20 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const file = env.DB_FILE || './data/orders.db'; if (file !== ':memory:') mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, updated INTEGER NOT NULL, body TEXT NOT NULL); CREATE INDEX IF NOT EXISTS updated ON orders(updated); CREATE INDEX IF NOT EXISTS coupon ON orders(json_extract(body,\'$.review.coupon.code\')); CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, until INTEGER NOT NULL)');
+  // 열기 전에 체험 주문을 한 번 비웁니다. 같은 이름으로는 한 번만 하고, 비우기 전 파일을 옆에 남깁니다. 매장 설정과 로그인은 그대로입니다.
+  function emptyTrial(name) {
+    if (!demo) return '체험용이 아니라서 주문을 비우지 않았습니다. EMPTY_TRIAL을 지워 주세요.';
+    if (!/^[\w-]{1,30}$/.test(name) || file === ':memory:') return 'EMPTY_TRIAL에는 영문, 숫자, -만 적습니다. 주문을 비우지 않았습니다.';
+    db.exec('CREATE TABLE IF NOT EXISTS emptied(name TEXT PRIMARY KEY, at INTEGER NOT NULL)');
+    if (db.prepare('SELECT 1 FROM emptied WHERE name=?').get(name)) return `체험 주문은 이미 비웠습니다(${name}).`;
+    const all = db.prepare('SELECT body FROM orders').all().map(r => JSON.parse(r.body)), real = all.filter(o => o.hold || (o.payment && !isTrial(o)));
+    if (real.length) return `실제 결제로 보이는 주문이 ${real.length}건 있어 비우지 않았습니다: ${real.map(o => o.id).join(', ')}`;
+    const copy = `${file}.before-${name}`, left = all.filter(o => o.pos?.id && !o.pos.cancelled).map(o => o.id);
+    rmSync(copy, { force: true }); db.prepare('VACUUM INTO ?').run(copy);
+    db.exec('BEGIN IMMEDIATE'); try { db.exec('DELETE FROM orders'); db.prepare('INSERT INTO emptied VALUES(?,?)').run(name, now()); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+    return `체험 주문 ${all.length}건을 비웠습니다. 비우기 전 파일: ${copy}${left.length ? `. 토스 포스에서 취소를 확인하지 못한 주문: ${left.join(', ')}` : ''}`;
+  }
+  let emptied = ''; if (env.EMPTY_TRIAL) try { emptied = emptyTrial(env.EMPTY_TRIAL); } catch (e) { emptied = `체험 주문을 비우지 못했습니다: ${e.message}`; }
   let settings = tidySettings(JSON.parse(db.prepare('SELECT body FROM settings WHERE id=1').get()?.body || '{}'));
   const q = { id: db.prepare('SELECT body FROM orders WHERE id=?'), token: db.prepare('SELECT body FROM orders WHERE token=?'), all: db.prepare('SELECT body FROM orders WHERE updated>? OR json_extract(body,\'$.review.at\') IS NOT NULL ORDER BY updated DESC'),
     coupon: db.prepare('SELECT body FROM orders WHERE json_extract(body,\'$.review.coupon.code\')=?'),
@@ -187,12 +201,13 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
   const server = http.createServer(handle);
   const timers = [setInterval(core.tick, 60000), setInterval(tidy, 6 * 3600000), setInterval(() => { for (const set of [shops, ...guests.values()]) for (const r of set) r.write(': \n\n'); for (const [k, h] of hits) if (h.until < now()) hits.delete(k); }, 25000)];
   for (const t of timers) t.unref();
-  return { server, core, store, tidy, ready, close: () => { timers.forEach(clearInterval); server.closeAllConnections(); return new Promise(r => server.close(() => { db.close(); r(); })); } };
+  return { server, core, store, tidy, ready, emptied, close: () => { timers.forEach(clearInterval); server.closeAllConnections(); return new Promise(r => server.close(() => { db.close(); r(); })); } };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 3000, app = createApp();
   if (app.ready) console.log(`${app.ready} 체험용이라 아직 쓰지 않습니다.`);
+  if (app.emptied) console.log(app.emptied);
   app.server.listen(port, () => console.log(`http://localhost:${port} (매장 화면은 /shop)${process.env.DEMO === '1' ? ', 체험용이라 실제 결제는 없습니다' : process.env.KCP_SITE_CODE ? '' : ', 결제 키가 없어 매장이 직접 결제받습니다'}`));
   for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => app.close().then(() => process.exit(0)));
 }
