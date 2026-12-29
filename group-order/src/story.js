@@ -1,0 +1,3 @@
+// 콘티의 컷 그림을 한 장씩 뽑습니다. node src/story.js <출력 폴더>
+const {chromium}=require('playwright'),fs=require('fs');(async()=>{const d=process.argv[2],b=await chromium.launch(),p=await b.newPage({viewport:{width:1500,height:900},deviceScaleFactor:2.6});await p.goto('file://'+d+'/sheet.html',{waitUntil:'networkidle'});await p.evaluate(()=>document.fonts.ready);
+const k=Object.keys(JSON.parse(fs.readFileSync(d+'/frames.json')));const s=await p.$$('body>svg');for(let i=0;i<k.length;i++)await s[i].screenshot({path:`${d}/${k[i]}.png`});await p.setViewportSize({width:1500,height:1560});await p.screenshot({path:d+'/sheet.png',scale:'css'});await b.close()})()
