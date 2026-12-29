@@ -3,6 +3,7 @@ import http from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { strict as a } from 'node:assert';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { createApp } from '../server.js';
@@ -149,3 +150,24 @@ test('앞 주문의 상태만 볼 때는 매장의 답을 읽은 것으로 적�
     const q = (await x.f('/api/orders', { body: order })).j; a.notEqual(q.id, o.id); a.equal((await x.f('/api/mine/peek', { headers: h })).j.status, 'pay'); a.equal((await x.f('/api/mine/peek', { headers: { 'x-order': 'nope' } })).s, 404);
   } finally { await x.end(); }
 });
+test('KCP가 현금영수증을 이미 발행했으면 매장이 또 발행하지 못한다', async () => { const x = await boot(); try {
+  const act = await x.shop(), ok = { res_cd: '0000', tno: '25536002322422', amount: '100000', bank_name: '예시은행' };
+  const pay = async (proof, res, form = {}, method = 'TRANSFER') => { const o = (await x.f('/api/orders', { body: { ...order, ...proof } })).j; await act(o.id, 'approve'); x.act.pay = res; await x.back((await x.open(o, { method })).fields.ordr_idxx, form); x.act.pay = null; return x.app.store.get(o.id); };
+  const cash = { proof: '현금영수증', cashUse: 'personal', cashNo: '01000000000' };
+  for (const proof of [cash, { proof: '필요 없음' }]) { const o = await pay(proof, { ...ok, cash_authno: '123456789', cash_no: '9' }, { cash_yn: 'Y' }); a.deepEqual(o.payment.cash, { no: '123456789' }); a.match(o.messages.at(-1).text, /현금영수증도 발행/); a.equal((await act(o.id, 'proof')).s, 409); }
+  const plain = await pay(cash, ok); a.equal(plain.payment.cash, undefined); a.equal((await act(plain.id, 'proof')).j.proofDone, true); a.equal((await act(plain.id, 'proof')).s, 409); // 두 번 눌러도 한 번
+  const asked = await pay(cash, ok, { cash_yn: 'Y' }); a.deepEqual(asked.payment.cash, {}); a.equal((await act(asked.id, 'proof')).s, 200); // 신청만 하고 번호가 없으면 확인한 뒤 발행
+  const lost = await pay(cash, '<html>'); a.ok(lost.hold); a.deepEqual((await act(lost.id, 'paidyes', { key: '25536002322422' })).j.payment.cash, {});
+  const card = await pay(cash, { ...ok, bank_name: '', card_name: '국민카드' }, {}, 'CARD'); a.equal(card.payment.cash, undefined); a.equal((await act(card.id, 'proof')).s, 409);
+} finally { await x.end(); } });
+test('체험 주문은 체험 중에만 한 번 비우고 설정과 이전 파일은 남긴다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'empty-')), DB_FILE = path.join(dir, 'orders.db'), run = async (extra, fn) => { const app = createApp({ SHOP_PASSWORD: PW, DB_FILE, DEMO: '1', ...extra }, { now: () => at('2027-01-13', '08:00') }); try { return await fn(app); } finally { await app.close(); } };
+  const count = f => { const d = new DatabaseSync(f); try { return d.prepare('SELECT count(*) n FROM orders').get().n; } finally { d.close(); } }, put = async app => { const o = app.core.guest.order(order); await app.core.shop.act(o.id, 'approve'); return o; };
+  try {
+    await run({}, async app => { await put(app); const o = await put(app); await app.core.confirmPayment(o.id, o.total, `demo-${o.id}`, async () => ({ method: '카드 (체험)' })); a.equal(app.store.get(o.id).status, 'paid'); const d = new DatabaseSync(DB_FILE); d.prepare('INSERT INTO settings VALUES(1,?)').run(JSON.stringify({ payInfo: '남길 설정' })); d.close(); });
+    await run({ DEMO: '', EMPTY_TRIAL: 'open' }, app => a.match(app.emptied, /체험용이 아니라서/)); await run({ EMPTY_TRIAL: '../x' }, app => a.match(app.emptied, /비우지 않았습니다/)); a.equal(count(DB_FILE), 2);
+    await run({ EMPTY_TRIAL: 'open' }, async app => { a.match(app.emptied, /2건을 비웠습니다/); a.equal(count(DB_FILE), 0); a.equal(count(`${DB_FILE}.before-open`), 2); await put(app); });
+    await run({ EMPTY_TRIAL: 'open' }, app => a.match(app.emptied, /이미 비웠습니다/)); a.equal(count(DB_FILE), 1); a.equal(count(`${DB_FILE}.before-open`), 2);
+    const d = new DatabaseSync(DB_FILE); a.match(d.prepare('SELECT body FROM settings').get().body, /남길 설정/); d.prepare("UPDATE orders SET body=json_set(body,'$.payment',json('{\"ref\":\"KN-C1\",\"key\":\"25536002322422\"}'))").run(); d.close();
+    await run({ EMPTY_TRIAL: 'again' }, app => a.match(app.emptied, /실제 결제로 보이는 주문이 1건/)); a.equal(count(DB_FILE), 1);
+  } finally { rmSync(dir, { recursive: true, force: true }); } });
