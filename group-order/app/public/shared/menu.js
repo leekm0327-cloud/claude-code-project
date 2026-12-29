@@ -16,7 +16,7 @@ export const MENU = [
   { id: 'som', name: '솜', price: 6000, kind: 'drink', group: '차', bean: false, note: '호지차 블렌드' },
   { id: 'mos', name: '모시', price: 6000, kind: 'drink', group: '차', bean: false, note: '캐모마일 블렌드' },
   { id: 'fpl', name: '플레인 휘낭시에', price: 3200, kind: 'dessert', photo: true },
-  { id: 'fsc', name: '솔티 카라멜 휘낭시에', price: 3600, kind: 'dessert' }, // 사진을 찍으면 img/fsc.webp 로 넣고 photo: true
+  { id: 'fsc', name: '솔티 카라멜 휘낭시에', price: 3600, kind: 'dessert', photo: true }, // 진열 사진과 매장 설명대로 만든 사진. 실물을 찍으면 img/fsc.webp 를 바꾸고 guest.js의 webp?2 숫자를 올립니다.
   { id: 'fal', name: '로스티드 아몬드 휘낭시에', price: 3800, kind: 'dessert', photo: true },
   { id: 'fac', name: '애플 시나몬 크럼블 휘낭시에', price: 4000, kind: 'dessert', photo: true },
   { id: 'teg', name: '에그 타르트', price: 3400, kind: 'dessert', photo: true },
