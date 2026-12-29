@@ -1,6 +1,6 @@
 """솔티 카라멜 휘낭시에 사진을 만듭니다: python3 fsc.py ../fpl.webp ../fsc.webp
 같은 틀로 구운 플레인 휘낭시에의 실제 사진에서 윤곽, 그림자, 겉면의 결을 가져오고,
-진열된 솔티 카라멜처럼 갈라진 데 없이 진한 갈색으로 졸아든 반짝이는 겉면으로 바꿉니다. 실물 사진이 생기면 바꿔 주세요."""
+진열된 솔티 카라멜처럼 갈라진 데 없이 진한 갈색으로 졸아든 반짝이는 겉면으로 바꿉니다. 실물 사진이 생기면 바꿔 주세요. 소금이 세로 한 줄인 것은 매장에서 알려 준 모습입니다."""
 import sys, numpy as np, cv2
 from PIL import Image
 rng = np.random.default_rng(11); G = lambda a, s: cv2.GaussianBlur(a, (0, 0), s)
@@ -50,16 +50,22 @@ al = np.dstack([np.interp(bake, [0, .3, .62, 1], stops[:, c]) for c in range(3)]
 gloss = np.clip(.6 + .3 * noise(12), .15, 1.2) * (1 - .6 * edge)
 # 결의 밝고 어두움은 실제 사진에서 온 것을 그대로 쓰고, 밝은 알갱이만 카라멜처럼 반짝이게 합니다.
 grain = np.exp(np.clip(t, -2.6, 2.6) * .27); glint = np.clip(t - 1.25, 0, 2) * np.clip(spec, 0, 1) ** 10
-col = al * (.12 + 1.42 * dif ** 1.35 * grain)[..., None] + (gloss * (.15 * spec ** 16 * grain ** 2 + .42 * glint))[..., None] * np.array([1, .87, .76])
+col = al * (.12 + 1.42 * dif ** 1.35 * grain)[..., None] + (gloss * (.15 * spec ** 16 * grain ** 2 + .30 * glint))[..., None] * np.array([1, .87, .76])
 col *= 1.16
-# 소금 알갱이 몇 개만
-salt = np.zeros((H, W), np.float32)
-for _ in range(20):
-    a, b = rng.normal(0, .36), rng.normal(0, .42)
-    if abs(a) < .8 and abs(b) < .88:
-        p = (int((x + w / 2 + a * w / 2) * 8), int((y + h / 2 + b * h / 2) * 8)); r = rng.uniform(.7, 1.5); q = cv2.boxPoints(((p[0], p[1]), (r * 16, r * 12), rng.uniform(0, 90))).astype(np.int32); cv2.fillPoly(salt, [q], float(rng.uniform(.45, .85)), cv2.LINE_AA, 3)
-salt = G(salt, .7)
-col = col * (1 - .85 * salt[..., None]) + salt[..., None] * np.array([.80, .74, .66]) * .85
+# 굵은 소금을 가운데에 세로 한 줄로 얹습니다. 알갱이마다 면의 밝기가 다르고 빛 반대쪽으로 작은 그림자가 집니다.
+K = 4; sw, sh = W * K, H * K; salt = np.zeros((sh, sw, 3), np.float32); cov = np.zeros((sh, sw), np.float32)
+wave = np.interp(np.linspace(0, 1, h), np.linspace(0, 1, 9), rng.normal(0, 2.6, 9))
+for _ in range(330):
+    b = rng.uniform(.085, .915); py = y + b * h; px = x + w / 2 + wave[int(b * h)] + rng.normal(0, 6.8) * (1.9 if rng.random() < .1 else 1)
+    r = float(np.clip(rng.lognormal(.80, .40), 1.0, 4.8)); a = np.sort(rng.uniform(0, 2 * np.pi, 6)) if r < 1.6 else np.arange(4) * np.pi / 2 + rng.uniform(0, 1.6) + rng.normal(0, .16, 4)
+    rad = r * rng.uniform(.78, 1.12, len(a)); pts = np.stack([px + np.cos(a) * rad, py + np.sin(a) * rad * rng.uniform(.72, 1)], 1) * K
+    cv2.fillPoly(cov, [pts.astype(np.int32)], 1.0); mid = pts.mean(0) + rng.normal(0, r * .8, 2); tone = rng.uniform(.74, 1)
+    for q in range(len(pts)):  # 면마다 다른 밝기
+        n = (pts[q] + pts[(q + 1) % len(pts)]) / 2 - mid; n /= np.linalg.norm(n) + 1e-6; v1 = np.clip(tone * (.86 + .3 * (n @ [.78, -.62])), .3, 1)
+        cv2.fillPoly(salt, [np.array([mid, pts[q], pts[(q + 1) % len(pts)]]).astype(np.int32)], (float(v1), float(v1 * .955), float(v1 * .885)))
+down = lambda a: cv2.resize(a, (W, H), interpolation=cv2.INTER_AREA)
+c1 = G(down(cov), .5); s1 = G(down(salt), .5); shade = G(np.roll(c1, (2, -2), (0, 1)), 1.3)
+col = col * (1 - .62 * np.clip(shade * 1.3, 0, 1))[..., None]; col = col * (1 - .93 * c1[..., None]) + s1 * .93
 rim = np.clip(1 - dist / 5, 0, 1); col *= (1 - .45 * rim)[..., None]
 base = cv2.inpaint((im * 255).astype(np.uint8), cv2.dilate(m, np.ones((3, 3))), 3, cv2.INPAINT_TELEA).astype(np.float32) / 255
 base = np.where((cv2.dilate(m, np.ones((5, 5))) > 0)[..., None], np.minimum(base, .13), im)
