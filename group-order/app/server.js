@@ -5,12 +5,13 @@ import { randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCore, couponCode, Stop } from './public/shared/core.js';
+import { createCore, couponCode, isTrial, Stop } from './public/shared/core.js';
 import { dateOf } from './public/shared/rules.js';
 import { tidySettings, settingsProblem } from './public/shared/menu.js';
 import { createKcp } from './kcp.js';
 import { createPlace } from './tossplace.js';
 import { createNotify, TEMPLATES } from './notify.js';
+import { createHq, totals } from './hq.js';
 
 const DAY = 86400000, PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
@@ -62,6 +63,8 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     newToken: () => randomBytes(24).toString('base64url'), newCode: () => couponCode(randomBytes(8)),
   });
 
+  const fromHq = createHq({ url: env.HQ_KEY_URL || 'https://hq.knitcoffee.co.kr/api/site-key', now });
+
   // 너무 잦은 요청 막기
   const hits = new Map();
   const limit = (key, max, ms) => { const t = now(), h = hits.get(key); if (!h || h.until < t) hits.set(key, { n: 1, until: t + ms }); else if (++h.n > max) throw new Stop('요청이 너무 잦습니다. 잠시 뒤 다시 해 주세요.', 429); };
@@ -102,6 +105,11 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     if (route === 'POST ask') { limit('m' + ip, 40, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.ask(x.token, x.text))); }
     if (route === 'POST find') { limit('f' + ip, 10, 600000); const x = await body(req); return json(res, core.forGuest(core.guest.find(x.id, x.phone))); }
     if (route === 'POST coupon') { limit('k' + ip, 20, 600000); return json(res, core.guest.coupon((await body(req)).code)); }
+    if (route === 'GET totals') { // 본사 사이트 화면이 읽는 합계
+      limit('h' + ip, 30, 60000);
+      if (!await fromHq(req.headers['x-hq-time'], req.headers['x-hq-sign'])) throw new Stop('허용하지 않는 요청입니다.', 403);
+      return json(res, { demo, ...totals(demo ? [] : store.all().filter(o => !isTrial(o)), now()) });
+    }
     if (area === 'mine') {
       const t = String(req.headers['x-order'] || (b === 'live' ? a : ''));
       if (req.method === 'GET' && b === 'live') { const o = core.guest.see(t); if (!guests.has(o.token)) guests.set(o.token, new Set()); const set = guests.get(o.token); stream(req, res, set, core.forGuest(o)); req.on('close', () => set.size || guests.delete(o.token)); return; }
