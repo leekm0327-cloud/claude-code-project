@@ -4,6 +4,7 @@ import { byHand, createCore, FAQ } from '../public/shared/core.js';
 import { tidySettings, settingsProblem, DEFAULTS, toLines, MENU } from '../public/shared/menu.js';
 import { at, money, phoneOk, RULES } from '../public/shared/rules.js';
 
+const CLOSED = RULES.transferMax; RULES.transferMax = 2000000; // 닫아 둔 결제창 계좌이체도 다시 열 때를 위해 계속 시험합니다.
 const WED = '2027-01-13', TUE = '2027-01-12';
 function setup(clock = at(WED, '08:00'), more = {}) {
   const m = new Map(), refunds = [], env = { t: clock, fail: false }; let n = 0;
@@ -138,7 +139,7 @@ test('결제창 한도를 모두 넘는 주문은 매장이 직접 받고 기록
   a.equal(o.deadline, at('2027-01-15', '14:00')); s.env.t = at('2027-01-14', '15:01'); s.core.tick(); a.equal(s.store.get(o.id).status, 'pay'); a.equal(s.store.get(at0.id).status, 'expired');
   await rej(() => act(o, 'paidself', { method: '카드' }), /방법/); const p = await act(o, 'paidself', { method: '계좌 입금' }); a.equal(p.status, 'paid'); a.equal(p.payment.amount, o.total); await rej(() => act(o, 'paidself', { method: '계좌 입금' }), /결제 완료/);
   a.equal(byHand({ proof: '세금계산서', payment: p.payment }), true); a.equal(byHand({ proof: '세금계산서', payment: { method: '카드 (매장 결제)' } }), false);
-  await rej(() => s.core.guest.cancel(o.token), /매장에서 확인/); a.deepEqual(s.refunds, []); a.equal(s.store.get(o.id).owed.amount, o.total); const c = await act(o, 'gaveback'); a.equal(c.status, 'cancelled'); a.equal(c.payment.refunded, o.total); });
+  const z = await s.core.guest.cancel(o.token); a.equal(z.status, 'cancelled'); a.match(z.messages.at(-1).text, /직접 돌려드립니다/); a.equal(s.core.forGuest(z).owing, o.total); a.deepEqual(s.refunds, []); a.equal(s.store.get(o.id).owed.amount, o.total); await rej(() => s.core.guest.cancel(o.token)); const c = await act(o, 'gaveback'); a.equal(c.status, 'cancelled'); a.equal(c.payment.refunded, o.total); });
 test('직접 결제받을 주문은 결제하라는 알림 대신 매장의 답이 있다고 알린다', async () => {
   const sent = [], s = setup(undefined, { notify: { send: async k => { sent.push(k); return { by: '알림톡' }; } } }), o = await s.ok({ date: '2027-01-15', qty: { 'ame-ice-cotton': 401 } });
   await wait(); a.deepEqual(sent, []); s.env.t += 60000; s.core.tick(); await wait(); a.deepEqual(sent, ['say']); a.equal(s.store.get(o.id).status, 'pay'); });
@@ -150,3 +151,10 @@ test('온라인 결제가 없으면 모든 주문을 매장이 직접 결제받�
   const p = await s.core.shop.act(o.id, 'paidself', { method: '계좌 입금' }); a.equal(p.status, 'paid'); a.equal(s.core.forGuest(p).payInfo, undefined);
   s.env.t = at(WED, '08:00'); set.v = tidySettings(); const q = await s.ok(); a.equal(q.deadline, at(WED, '14:00')); a.match(q.messages.at(-1).text, /따로 알려/); s.env.t = at(WED, '14:00') + 1; s.core.tick(); a.equal(s.store.get(q.id).status, 'expired');
   a.match(settingsProblem({ ...DEFAULTS, payInfo: 'ㄱ'.repeat(301) }), /300자/); });
+test('결제창 계좌이체를 닫으면 카드만 화면에서 받고, 증빙을 고른 주문은 계좌로 직접 받는다', async () => {
+  a.equal(CLOSED, 0); RULES.transferMax = 0; try {
+    const tax = { proof: '세금계산서', bizNo: '714-21-01743', bizName: '예시 회사', bizCeo: '예시 대표', bizEmail: 'sample@example.com' }, s = setup(undefined, { settings: () => tidySettings({ payInfo: '예시은행 000' }) });
+    for (const x of [{}, { proof: '필요 없음' }]) { const o = await s.ok(x); a.equal(o.direct, undefined); a.equal(s.core.guest.toPay(o.token, 'CARD').id, o.id); a.throws(() => s.core.guest.toPay(o.token, 'TRANSFER'), /카드로만/); }
+    for (const x of [tax, { proof: '현금영수증', cashUse: 'personal', cashNo: '01000000000' }, { date: '2027-01-15', qty: { 'ame-ice-cotton': RULES.cardMax / 5000 + 1 } }]) {
+      const o = await s.ok(x); a.equal(s.core.forGuest(o).payInfo, '예시은행 000'); a.throws(() => s.core.guest.toPay(o.token, 'CARD'), /따로 알려/); a.equal((await s.core.shop.act(o.id, 'paidself', { method: '계좌 입금' })).status, 'paid'); }
+  } finally { RULES.transferMax = 2000000; } });

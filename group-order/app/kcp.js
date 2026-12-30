@@ -36,13 +36,16 @@ export function createKcp({ site, cert, key, password, base }) {
       return { url: j.pay_url, fields: { ordr_idxx: ref, shop_user_id: o.id, buyr_name: plain(o.name, 12), site_name: '니트커피' } };
     },
     // 금액, 결제 방법, 주문번호를 함께 보내 결제창에서 바뀐 값이 있으면 KCP가 거절하게 합니다.
-    async approve(ref, amount, { enc_data, enc_info, tran_cd }) {
+    async approve(ref, amount, { enc_data, enc_info, tran_cd, cash_yn }) {
       const w = wayOf(ref), j = await call('/gw/enc/v1/payment', { enc_data, enc_info, tran_cd, ordr_mony: String(amount), pay_type: w[2], ordr_no: ref });
       if (j.res_cd !== '0000') no(j, '결제가 승인되지 않았습니다.');
       if (!j.tno || Number(j.amount) !== amount) throw Object.assign(new Error('승인된 금액이 주문과 다릅니다. KCP 파트너관리자에서 이 주문을 확인해 주세요.'), { status: 502, unknown: true });
-      return { key: j.tno, ...this.about(ref, j.tno, amount, j.card_name || j.bank_name) };
+      // 결제창에서 현금영수증까지 나갔으면 승인번호가 함께 옵니다. 신청만 하고 번호가 없으면 매장이 확인하도록 빈 값으로 남깁니다.
+      const issued = String(j.cash_authno || j.cash_no || '').trim(), cash = issued ? { no: issued.slice(0, 40) } : [cash_yn, j.cash_yn].includes('Y') ? {} : null;
+      return { key: j.tno, ...this.about(ref, j.tno, amount, j.card_name || j.bank_name), cash };
     },
-    about: (ref, tno, amount, name) => { const bank = wayOf(ref)[0] === 'B'; return { method: name ? `${wayOf(ref)[3]} (${name})` : wayOf(ref)[3], receipt: test ? null : `https://partner.kcp.co.kr/bill/${bank ? 'acnt?cmd=acnt_bill' : 'card?cmd=card_bill'}&${new URLSearchParams({ tno, order_no: ref, trade_mony: amount })}` }; },
+    // 승인 답을 못 받아 매장이 거래번호로 확인한 계좌이체는 현금영수증이 나갔는지 알 수 없습니다(cash: {}).
+    about: (ref, tno, amount, name) => { const bank = wayOf(ref)[0] === 'B'; return { ...(bank && { cash: {} }), method: name ? `${wayOf(ref)[3]} (${name})` : wayOf(ref)[3], receipt: test ? null : `https://partner.kcp.co.kr/bill/${bank ? 'acnt?cmd=acnt_bill' : 'card?cmd=card_bill'}&${new URLSearchParams({ tno, order_no: ref, trade_mony: amount })}` }; },
     // 일부만 돌려줄 때는 남은 금액도 보냅니다. 같은 요청이 두 번 가면 남은 금액이 달라 KCP가 거절합니다.
     async refund(o, amount, reason) {
       const p = o.payment, left = p.amount - p.refunded, all = amount === p.amount, mod_type = all ? 'STSC' : 'STPC';
