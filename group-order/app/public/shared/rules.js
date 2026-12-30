@@ -13,6 +13,7 @@ export const RULES = {
   openGapCups: 30, openGapMin: 30, // 30잔부터는 문 열고 30분 뒤부터 (제안값)
   freeCancelHours: 2, freeCancelDessert: '15:00',
   deliveryMin: 120000,
+  deliveryLast: '16:00', // 배달로 받는 가장 늦은 시간. 매장은 조율해서 더 늦게 옮길 수 있음
   maxDays: 60,
   moveDays: 89,          // 매장이 시간을 바꿀 때, 결제한 날(결제 전이면 오늘)부터 며칠 뒤까지. KCP 조건: 예약 3개월 이내(가장 짧은 3개월이 89일)
   cardMax: 1000000,      // 카드로 한 번에 결제할 수 있는 금액. KCP 조건이 바뀌면 이 숫자만 고칩니다.
@@ -35,9 +36,9 @@ const dow = d => new Date(`${d}T00:00:00Z`).getUTCDay();
 export const dayKind = d => dow(d) === 0 ? 'sunday' : dow(d) === 6 || RULES.holidays.includes(d) ? 'holiday' : 'weekday';
 export const hoursOf = d => RULES.hours[dayKind(d)];
 export const peakOf = d => dayKind(d) === 'weekday' ? RULES.peak.weekday : RULES.peak.weekend;
-export const slots = d => { const [o, c] = hoursOf(d), r = []; for (let t = at(d, o); t <= at(d, c); t += RULES.slotMin * MIN) r.push(timeOf(t)); return r; };
+export const slots = (d, way) => { const [o, end] = hoursOf(d), c = way === 'delivery' && RULES.deliveryLast < end ? RULES.deliveryLast : end, r = []; for (let t = at(d, o); t <= at(d, c); t += RULES.slotMin * MIN) r.push(timeOf(t)); return r; };
 // 시간을 먼저, 분을 다음에 고르도록 나눈 목록: [['07', ['07:00', '07:10', ...]], ...]
-export const hoursIn = d => { const s = slots(d); return [...new Set(s.map(t => t.slice(0, 2)))].map(h => [h, s.filter(t => t.startsWith(h))]); };
+export const hoursIn = (d, way) => { const s = slots(d, way); return [...new Set(s.map(t => t.slice(0, 2)))].map(h => [h, s.filter(t => t.startsWith(h))]); };
 // '5,000원'은 5000, '5천원'처럼 숫자가 아닌 글이 섞이면 NaN
 export const money = v => { const m = /^\s*(\d[\d,]*)\s*원?\s*$/.exec(String(v ?? '')); return m ? Number(m[1].replaceAll(',', '')) : NaN; };
 // 사업자등록번호 10자리. 마지막 자리는 앞의 아홉 자리로 계산되어 잘못 적은 번호를 거릅니다.
@@ -69,6 +70,7 @@ export function check({ way, date, time, lines, closed = [] }, now) {
   if (closed.includes(date)) { no('closed', '이날은 매장이 쉽니다. 다른 날짜를 골라 주세요.'); return out; }
   const when = at(date, time), [open, close] = hoursOf(date), eve = addDays(date, -1);
   if (when < at(date, open) || when > at(date, close)) { no('closed', `이날은 ${open}부터 ${close}까지 엽니다.`); return out; }
+  if (way === 'delivery' && time > RULES.deliveryLast) no('closed', `배달은 ${say(at(date, RULES.deliveryLast)).replace(/^.*?\) /, '')}까지입니다. 더 이른 시간을 고르시거나 PICK UP으로 바꿔 주세요.`);
   if (date > addDays(dateOf(now), RULES.maxDays)) no('far', `${RULES.maxDays}일 안의 날짜만 고르실 수 있습니다.`);
 
   const limits = [];
@@ -83,7 +85,7 @@ export function check({ way, date, time, lines, closed = [] }, now) {
   const [ps, pe] = peakOf(date);
   if (when >= at(date, ps) && when <= at(date, pe)) {
     if (cups >= RULES.peakCups) no('peak', `${ps}~${pe}에는 ${RULES.peakCups}잔 이상 준비가 어렵습니다.`,
-      [timeOf(at(date, ps) - RULES.slotMin * MIN), timeOf(at(date, pe) + RULES.slotMin * MIN)]);
+      [timeOf(at(date, ps) - RULES.slotMin * MIN), timeOf(at(date, pe) + RULES.slotMin * MIN)].filter(t => slots(date, way).includes(t)));
     else out.notices.push('바쁜 시간이라 매장에서 시간을 조율해 연락드릴 수 있습니다.');
   }
   const ready = at(date, open) + RULES.openGapMin * MIN;

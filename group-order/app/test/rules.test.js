@@ -17,6 +17,9 @@ test('디저트만 있어도 전날 12시까지', () => late(WED, '15:00', [F(2)
 test('이른 시간은 전날 17시까지', () => late(WED, '09:30', [D(5)], [TUE, '17:00'], [TUE, '17:01']));
 test('문 열고 3시간 뒤는 당일 가능', () => late(WED, '10:00', [D(5)], [WED, '07:00'], [WED, '07:01']));
 test('배달은 12만원부터', () => { eq(codes(run(WED, '15:00', [D(23)], [WED, '09:00'], 'delivery')), 'delivery'); eq(codes(run(WED, '15:00', [D(24)], [WED, '09:00'], 'delivery')), ''); });
+test('배달은 16시까지, 픽업은 그대로', () => { const n = [TUE, '09:00'], d = t => codes(run(WED, t, [D(24)], n, 'delivery'));
+  eq(d('16:00'), ''); eq(d('16:10'), 'closed'); eq(codes(run(WED, '16:10', [D(24)], n)), ''); eq(R.slots(SUN, 'delivery').at(-1), '16:00'); eq(R.slots(WED).at(-1), '20:00');
+  assert.deepEqual(run(SAT, '15:00', [D(30)], n, 'delivery').problems[0].times, ['13:50']); });
 test('바쁜 시간 30잔', () => { const n = [WED, '07:00'];
   eq(codes(run(WED, '12:00', [D(30)], n)), 'peak'); eq(codes(run(WED, '13:30', [D(30)], n)), 'peak'); eq(codes(run(WED, '14:00', [D(30)], n)), '');
   eq(codes(run(WED, '12:00', [D(29)], n)), ''); eq(run(WED, '12:00', [D(29)], n).notices.length, 1); });

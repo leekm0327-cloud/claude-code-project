@@ -49,7 +49,7 @@ test('알림톡만 보내고 문자 대체 발송은 끈다', async () => {
 test('픽업은 준비 완료, 배달은 출발할 때 알린다', async () => {
   const x = await boot(), pay = async i => { const o = x.core.guest.order(order(i)); await x.core.shop.act(o.id, 'approve'); await x.core.confirmPayment(o.id, o.total, 'k' + o.id, async () => ({ method: '카드' })); await x.core.shop.act(o.id, 'make'); x.sent.length = 0; return o; };
   const p = await pay(); await x.core.shop.act(p.id, 'ready'); await wait(() => x.get(p).note.sent && x.sent.length); a.match(x.sent[0].text, /준비되었습니다/); a.match(x.sent[0].text, /외 1가지/);
-  const d = await pay({ way: 'delivery', addr: '예시 빌딩 8층', time: '16:30', qty: { 'ame-ice-cotton': 40 } }); await x.core.shop.act(d.id, 'ready'); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 0);
+  const d = await pay({ way: 'delivery', addr: '예시 빌딩 8층', time: '15:30', qty: { 'ame-ice-cotton': 40 } }); await x.core.shop.act(d.id, 'ready'); await new Promise(r => setTimeout(r, 30)); a.equal(x.sent.length, 0);
   await x.core.shop.act(d.id, 'out'); await wait(() => x.sent.length); a.match(x.sent[0].text, /출발했습니다[\s\S]*예시 빌딩 8층/); await x.close();
 });
 test('매장이 답하지 못했거나 결제 마감이 지나면 취소를 알린다', async () => {
