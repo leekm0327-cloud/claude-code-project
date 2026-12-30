@@ -82,7 +82,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   const qty = () => ({ ...draft.qty, plate: draft.plated ? (draft.mode === 'menu' && draft.plates) || draft.people || 1 : 0 });
   const lines = () => toLines(qty(), set);
   const issue = (date, time) => { const l = lines(); return R.check({ way: 'pickup', date, time, closed: set.closed, lines: l.length ? l : [{ kind: 'drink', price: 1, qty: 1 }] }, now()).problems[0]; };
-  const open = d => R.slots(d).some(t => !issue(d, t));
+  const open = d => R.slots(d, draft.way).some(t => !issue(d, t));
   function showForm(msg = '') {
     tried = false;  set = api.settings(); const on = BEANS.filter(b => set.beans[b.id].on);
     const old = !draft && stash();
@@ -95,7 +95,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     if (draft.kit) { draft.kit.dessert = Object.fromEntries(Object.entries(draft.kit.dessert).filter(([id, n]) => n && kitList().dessert.includes(id))); if (!Object.keys(draft.kit.dessert).length) draft.kit = null; draft.qty = pickOf(draft.qty, true); if (draft.kit) fillKit(); }
     if (!canSet() && draft.mode === 'set') { draft.mode = 'menu'; draft.kit = null; draft.qty = pickOf(draft.qty, true); }
     while (!R.slots(draft.date).length || draft.date < today() || set.closed.includes(draft.date)) draft.date = R.addDays(draft.date, 1); draft.page = undefined;
-    if (!R.slots(draft.date).includes(draft.time)) draft.time = R.slots(draft.date)[0];
+    if (!R.slots(draft.date, draft.way).includes(draft.time)) draft.time = R.slots(draft.date, draft.way).at(-1);
     const f = (k, label, attr = '') => `<div class="field"><label for="g-${k}">${label}</label><input id="g-${k}" data-f="${k}" value="${esc(draft[k])}" aria-describedby="e-${k}" ${attr}><p class="bad" id="e-${k}" hidden></p></div>`;
     root.innerHTML = `${bar}<form class="page" novalidate><div class="main"><nav class="steps" aria-label="주문 순서">${PAGES.map((x, i) => `<button type="button" data-go="${i + 1}"><i>${i + 1}</i>${x}</button>`).join('')}</nav>
       ${msg ? `<p class="note bad" role="alert">${esc(msg)}</p>` : ''}
@@ -263,16 +263,16 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     $$(root, '[data-cal]').innerHTML = `<div class="mon"><button type="button" class="rnd" data-m="-1" aria-label="앞의 4주" ${draft.page ? '' : 'disabled'}>‹</button><b aria-live="polite">${mon.map(m => m + '월').join(', ')}</b><button type="button" class="rnd" data-m="1" aria-label="다음 4주" ${draft.page < pages ? '' : 'disabled'}>›</button></div><div class="grid">${[...'일월화수목금토'].map(d => `<span>${d}</span>`).join('')}${days.map(d => { const ok = d >= today() && d <= last && open(d); return `<button type="button" data-day="${d}" class="${d === today() ? 'today' : ''}" aria-pressed="${d === draft.date}" aria-label="${full(d, '00:00').replace(/\).*/, ')')}" ${ok || d === draft.date ? '' : 'disabled'}>${d.endsWith('-01') ? `<small>${Number(d.slice(5, 7))}월</small>` : d === today() ? '<small>오늘</small>' : ''}${Number(d.slice(8))}</button>`; }).join('')}</div>`;
     if (had) $$(root, `[data-day="${had}"]`)?.focus({ preventScroll: true });
     // 시간을 먼저, 그 시간의 분을 다음에 고릅니다.
-    const hs = R.hoursIn(draft.date), at = document.activeElement?.closest?.('[data-times]') && Object.entries(document.activeElement.dataset)[0], cur = draft.time.slice(0, 2), none = l => l.every(t => issue(draft.date, t)), spoken = t => full(draft.date, t).replace(/^.*?\) /, '');
+    const hs = R.hoursIn(draft.date, draft.way), at = document.activeElement?.closest?.('[data-times]') && Object.entries(document.activeElement.dataset)[0], cur = draft.time.slice(0, 2), none = l => l.every(t => issue(draft.date, t)), spoken = t => full(draft.date, t).replace(/^.*?\) /, '');
     const hour = ([h, l]) => `<button type="button" data-hour="${h}" aria-label="${spoken(h + ':00')}" aria-pressed="${h === cur}" ${h !== cur && none(l) ? 'disabled' : ''}>${h % 12 || 12}시</button>`;
     const min = t => `<button type="button" data-time="${t}" aria-label="${spoken(t)}" aria-pressed="${t === draft.time}" ${t !== draft.time && issue(draft.date, t) ? 'disabled' : ''}>${t.endsWith('00') ? '정각' : Number(t.slice(3)) + '분'}</button>`;
     const part = (name, list, f) => list.length ? `<div role="group" aria-label="${name}"><h3>${name}</h3><div class="times">${list.map(f).join('')}</div></div>` : '';
-    $$(root, '[data-times]').innerHTML = part('오전', hs.filter(x => x[0] < '12'), hour) + part('오후', hs.filter(x => x[0] >= '12'), hour) + part('분', hs.find(x => x[0] === cur)?.[1] || [], min) + (hs.some(x => x[1].some(t => issue(draft.date, t))) ? '<p class="sub">흐린 시간은 지금 담으신 양으로는 준비가 어렵습니다.</p>' : '');
+    $$(root, '[data-times]').innerHTML = part('오전', hs.filter(x => x[0] < '12'), hour) + part('오후', hs.filter(x => x[0] >= '12'), hour) + part('분', hs.find(x => x[0] === cur)?.[1] || [], min) + (hs.some(x => x[1].some(t => issue(draft.date, t))) ? '<p class="sub">흐린 시간은 지금 담으신 양으로는 준비가 어렵습니다.</p>' : '') + (draft.way === 'delivery' ? '<p class="sub">배달은 오후 4시까지 받으실 수 있습니다. 더 늦은 시간은 PICK UP으로 주문해 주세요.</p>' : '');
     $$(root, '[data-picked]').textContent = full(draft.date, draft.time);
     if (at) $$(root, `[data-times] [data-${at[0]}="${at[1]}"]`)?.focus({ preventScroll: true });
   }
-  const pickDay = d => { draft.date = d; const s = R.slots(d); if (!s.includes(draft.time) || issue(d, draft.time)) draft.time = s.find(t => t >= draft.time && !issue(d, t)) || s.find(t => !issue(d, t)) || s[0]; };
-  const pickHour = h => { const l = R.hoursIn(draft.date).find(x => x[0] === h)[1], ok = l.filter(t => !issue(draft.date, t)), same = `${h}:${draft.time.slice(3)}`; draft.time = ok.includes(same) ? same : ok[0] || l[0]; };
+  const pickDay = d => { draft.date = d; const s = R.slots(d, draft.way); if (!s.includes(draft.time) || issue(d, draft.time)) draft.time = s.find(t => t >= draft.time && !issue(d, t)) || s.findLast(t => !issue(d, t)) || s[0]; };
+  const pickHour = h => { const l = R.hoursIn(draft.date, draft.way).find(x => x[0] === h)[1], ok = l.filter(t => !issue(draft.date, t)), same = `${h}:${draft.time.slice(3)}`; draft.time = ok.includes(same) ? same : ok[0] || l[0]; };
   const saved = () => (keep('requests') || []).filter(x => typeof x === 'string').slice(0, 8);
   function requests() {
     const at = document.activeElement?.closest?.('[data-reqs]') && Object.entries(document.activeElement.dataset)[0];
@@ -336,7 +336,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
   // 지금 담으신 메뉴로 가장 빨리 받으실 수 있는 날짜와 시간
   function soon() {
     const last = R.addDays(today(), R.RULES.maxDays);
-    for (let d = today(); d <= last; d = R.addDays(d, 1)) { const t = R.slots(d).find(t => !issue(d, t)); if (t) return [d, t]; }
+    for (let d = today(); d <= last; d = R.addDays(d, 1)) { const t = R.slots(d, draft.way).find(t => !issue(d, t)); if (t) return [d, t]; }
     return null;
   }
   const cupsBox = () => shown().length ? '[data-cups]' : '[data-sets]';
@@ -435,7 +435,7 @@ export function mountGuest(root, api, { state = {}, onState = () => {}, notice =
     else if (d.m) { draft.page += Number(d.m); update(); ($$(root, `[data-m="${d.m}"]:not(:disabled)`) || $$(root, '[data-m]:not(:disabled)'))?.focus({ preventScroll: true }); return; }
     else if (d.day) { draft.dated = true; pickDay(d.day); } else if (d.time) draft.time = d.time; else if (d.hour) pickHour(d.hour);
     else if (d.proof) { draft.proof = PROOFS[d.proof]; tried = false; } else if (d.cash) { draft.cashUse = d.cash; tried = false; }
-    else if (d.way) draft.way = d.way; else if (d.recv) draft.receive = set.receive[d.recv];
+    else if (d.way) { draft.way = d.way; if (!R.slots(draft.date, d.way).includes(draft.time)) pickDay(draft.date); } else if (d.recv) draft.receive = set.receive[d.recv];
     else if (d.req) draft.requests = flip(draft.requests, set.requests[d.req]); else if (d.own) draft.mine = flip(draft.mine, saved()[d.own]); else if (d.del) keep('requests', saved().filter((_, i) => i !== Number(d.del)));
     else if (d.do === 'save') { const m = draft.memo.trim(); keep('requests', [...saved(), m].slice(-8)); if (saved().includes(m)) { draft.mine.push(m); draft.memo = $$(root, '#g-memo').value = ''; } }
     else if (d.do === 'find') return find(); else if (d.do === 'byhand') byHand();
