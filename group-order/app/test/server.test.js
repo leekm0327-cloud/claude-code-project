@@ -8,8 +8,9 @@ import { strict as a } from 'node:assert';
 import { generateKeyPairSync, verify } from 'node:crypto';
 import { createApp } from '../server.js';
 import { createKcp } from '../kcp.js';
-import { at } from '../public/shared/rules.js';
+import { at, RULES } from '../public/shared/rules.js';
 
+RULES.transferMax = 2000000; // 닫아 둔 결제창 계좌이체도 계속 시험합니다.
 const PW = 'only-for-this-test';
 // 시험할 때마다 새로 만드는 열쇠. 실제 인증서나 KCP의 시험용 열쇠는 저장소에 두지 않습니다.
 const pair = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem', cipher: 'aes-256-cbc', passphrase: 'pass' } });
