@@ -1,8 +1,8 @@
-# 병풍 소개서 디저트 칸에 넣을 사진. 사이트와 같은 실제 사진(photos/ink)의 바탕을 소개서 딥그린에 맞추고 밝기만 다듬습니다. python3 src/screen_photo.py
-import os
+# 병풍 소개서 디저트 칸에 넣을 사진. 사이트와 같은 실제 사진(photos/ink)의 바탕을 소개서의 어두운 색에 맞추고 밝기만 다듬습니다. python3 src/screen_photo.py [262B31]
+import os,sys
 import numpy as np
 from PIL import Image,ImageFilter
-R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); INK=np.array([0x1F,0x33,0x29],float); W,H=37.0,25.0 # 칸 크기 mm
+R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); INK=np.array([*bytes.fromhex((sys.argv[1:] or ['262B31'])[0])],float); W,H=37.0,25.0 # 칸 크기 mm
 def make(n,long,dy=0,lift=1.3): # long: 사진 속 디저트 440px를 몇 mm로 보일지
     im=Image.open(f'{R}/photos/ink/{n}.webp').convert('RGB').transpose(Image.ROTATE_90) # 빛이 위에서 오도록
     a=np.asarray(im).astype(float); h,w,_=a.shape; y,x=np.mgrid[0:h,0:w]
@@ -18,3 +18,6 @@ def make(n,long,dy=0,lift=1.3): # long: 사진 속 디저트 440px를 몇 mm로 
     r=Image.fromarray(np.clip(flat*(1-mk)+food*mk,0,255).astype('u1')).resize((1110,750),Image.LANCZOS).filter(ImageFilter.UnsharpMask(1.4,45,2))
     r.save(f'{R}/photos/screen/{n}.jpg',quality=95,subsampling=0,dpi=(762,762)); print(n,'실제 해상도',round(s*25.4),'dpi',np.asarray(r)[5:40,5:40].mean((0,1)).round())
 make('fpl',27,lift=1.5); make('teg',21.4,lift=1.45)
+
+# 1인 포장: 사이트에 올린 실제 용기 사진에서 용기 안쪽만 잘라 씁니다.
+Image.open(f'{R}/photos/screen/case_src.jpg').convert('RGB').crop((165,290,1005,1018)).save(f'{R}/photos/screen/case.jpg',quality=93,subsampling=0)
