@@ -139,7 +139,7 @@ test('결제창 한도를 모두 넘는 주문은 매장이 직접 받고 기록
   a.equal(o.deadline, at('2027-01-15', '14:00')); s.env.t = at('2027-01-14', '15:01'); s.core.tick(); a.equal(s.store.get(o.id).status, 'pay'); a.equal(s.store.get(at0.id).status, 'expired');
   await rej(() => act(o, 'paidself', { method: '카드' }), /방법/); const p = await act(o, 'paidself', { method: '계좌 입금' }); a.equal(p.status, 'paid'); a.equal(p.payment.amount, o.total); await rej(() => act(o, 'paidself', { method: '계좌 입금' }), /결제 완료/);
   a.equal(byHand({ proof: '세금계산서', payment: p.payment }), true); a.equal(byHand({ proof: '세금계산서', payment: { method: '카드 (매장 결제)' } }), false);
-  await rej(() => s.core.guest.cancel(o.token), /매장에서 확인/); a.deepEqual(s.refunds, []); a.equal(s.store.get(o.id).owed.amount, o.total); const c = await act(o, 'gaveback'); a.equal(c.status, 'cancelled'); a.equal(c.payment.refunded, o.total); });
+  const z = await s.core.guest.cancel(o.token); a.equal(z.status, 'cancelled'); a.match(z.messages.at(-1).text, /직접 돌려드립니다/); a.equal(s.core.forGuest(z).owing, o.total); a.deepEqual(s.refunds, []); a.equal(s.store.get(o.id).owed.amount, o.total); await rej(() => s.core.guest.cancel(o.token)); const c = await act(o, 'gaveback'); a.equal(c.status, 'cancelled'); a.equal(c.payment.refunded, o.total); });
 test('직접 결제받을 주문은 결제하라는 알림 대신 매장의 답이 있다고 알린다', async () => {
   const sent = [], s = setup(undefined, { notify: { send: async k => { sent.push(k); return { by: '알림톡' }; } } }), o = await s.ok({ date: '2027-01-15', qty: { 'ame-ice-cotton': 401 } });
   await wait(); a.deepEqual(sent, []); s.env.t += 60000; s.core.tick(); await wait(); a.deepEqual(sent, ['say']); a.equal(s.store.get(o.id).status, 'pay'); });
