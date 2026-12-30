@@ -104,7 +104,7 @@ def inside():
 
 # ---------- 글
 T=lambda en,ko,t:f'<h2>{en}</h2><p class="ko">{ko}</p><p class="tx">{t}</p>'
-TB=lambda en,a,b,t:T(en,f'<small>{a}</small>{b}',t).replace('class="ko"','class="ko kb"').replace('class="tx"','class="tx tb2"') # 뒷말을 크게 강조한 제목
+TB=lambda en,a,b,t:T(en,f'<small>{a}</small>{b}',t).replace('class="ko"','class="ko kb"') # 뒷말을 굵게 강조한 제목
 rows=lambda L,k='':f'<dl class="{k}">'+''.join(f'<div><dt>{a}</dt><dd>{b}</dd></div>' for a,b in L)+'</dl>'
 r=M['RULES']
 # 글에 적은 숫자가 사이트의 규정과 달라지면 여기서 멈춥니다.
@@ -170,7 +170,7 @@ def outside():
     mx=[list(z) for z in c.segno.make('https://order.knitcoffee.co.kr/?from=intro',error='m',micro=False).matrix]; n=len(mx)
     qs=f'<svg class="q" viewBox="0 0 {n} {n}" shape-rendering="crispEdges"><path fill="{INK}" d="'+''.join(f'M{x} {y}h1v1h-1z' for y,l in enumerate(mx) for x,v in enumerate(l) if v)+'"/></svg>'
     p1=art(cloud(18,34,26)+cloud(150,22,24)+city(100,BV)+P('M-8 100H208',.4)+G(0,-97,1,put(c.me_side(),44,.4))+G(80,106-FL*.62,.62,fit(van(0),.62,1))+P('M-8 106H208',.9)+L('M-8 108.4H208'),"0 0 208 436.8","left:0;top:0;width:100mm;height:210mm")
-    p1+='<h2>PICK UP &amp; DELIVERY</h2>'+rows([('매장에서 가져가기','한 잔부터'),('배달','12만원부터, 배달비 없음'),('배달하는 곳','니트커피 주변 어디든 환영')],'d1')+'<div class="hr"><p><span></span><span>매장에서 가져가기</span><span>배달 도착</span></p>'+''.join(f'<p><span>{n}</span><b>{" - ".join(r["hours"][k])}</b><b>{r["hours"][k][0]} - {DLV}</b></p>' for n,k in(('월요일부터 금요일','weekday'),('토요일, 공휴일','holiday'),('일요일','sunday')))+'</div><p class="h hc">주문 마감</p>'+rows([('음료 49잔까지','받으시기 3시간 전'),('음료 50잔부터','전날 오후 3시'),('디저트가 있으면','전날 낮 12시'),('문 연 뒤 3시간 안에 받으시면','전날 오후 5시')],'dd')
+    p1+='<h2>PICK UP &amp; DELIVERY</h2>'+rows([('매장에서 가져가기','한 잔부터'),('배달','12만원부터, 배달비 없음'),('배달하는 곳','니트커피 주변 어디든 환영')],'d1')+'<div class="hr"><p><span></span><span>PICK UP</span><span>DELIVERY</span></p>'+''.join(f'<p><span>{n}</span><b>{" - ".join(r["hours"][k])}</b><b>{r["hours"][k][0]} - {DLV}</b></p>' for n,k in(('월요일부터 금요일','weekday'),('토요일, 공휴일','holiday'),('일요일','sunday')))+'</div><p class="h hc">주문 마감</p>'+rows([('음료 49잔까지','받으시기 3시간 전'),('음료 50잔부터','전날 오후 3시'),('디저트가 있으면','전날 낮 12시'),('문 연 뒤 3시간 안에 받으시면','전날 오후 5시')],'dd')
     p1+='<p class="tx cx">음료만 주문하셨다면 받으시기 2시간 전까지,<br>디저트가 있으면 전날 오후 3시까지 취소하실 때<br>전액 환불해 드립니다.</p>'+qs+'<p class="ad"><strong>QR을 찍고 편하게<br>단체주문하세요</strong><b>order.knitcoffee.co.kr</b><br>070-7717-0613<br>서울 중구 소월로2길 30, 상가동 107호</p>'
     p2=f'<h2>SET FOR ONE</h2><p class="big">1인 세트</p><p class="sb">음료 한 잔에 휘낭시에나<br>에그 타르트 하나를 드립니다</p>'+art(pair(),"0 0 208 436.8",f"left:0;top:0;width:100mm;height:210mm;color:{INK}")+f'<p class="pr"><small>한 분</small>{won2(SETP)}<small>원부터</small></p>'
     tl=lambda n,a,b:f'<div><img src="file://{R}/photos/screen/{n}.jpg"><b>{a}</b><span>{b}</span></div>' # 사진은 screen_photo.py
@@ -183,12 +183,12 @@ CSS=f'''@font-face{{font-family:P;src:url(file://{R}/app/public/font/pretendard.
 *{{box-sizing:border-box;margin:0;padding:0}}@page{{size:406mm 216mm;margin:0}}html{{background:{K}}}html,body{{width:406mm;height:216mm;overflow:hidden}}body{{position:relative;color:{INK};background:{K} url(paper.jpg) 0 0/406mm 216mm;font:450 3.05mm/1.6 P;word-break:keep-all;-webkit-print-color-adjust:exact;font-feature-settings:"tnum"}}
 .p{{position:absolute;top:3mm;width:100mm;height:210mm}}.p>*{{position:absolute}}svg{{display:block}}svg.a{{overflow:visible}}.pan{{position:absolute;left:0;top:0;width:406mm;height:216mm}}
 h1,h2,h3,.li{{font-family:Archivo;font-stretch:125%;font-weight:800}}h2{{left:11mm;right:11mm;font-size:5.6mm;line-height:1;font-weight:700;letter-spacing:.05em}}.tx{{left:11mm;right:11mm;font-size:3.05mm;line-height:1.72;letter-spacing:-.01em}}
-.in h2{{top:111mm}}.in .ko{{left:11mm;right:11mm;top:120.2mm;font-size:4.6mm;line-height:1.4;font-weight:700;letter-spacing:-.02em}}.in .tx{{top:130.4mm}}.in dl{{top:155mm}}.kb{{font-size:8.2mm!important;font-weight:780!important;line-height:1.15!important;top:118.4mm!important;letter-spacing:-.035em!important}}.kb small{{display:block;font-size:4.6mm;font-weight:700;letter-spacing:-.02em;line-height:1.45}}.in .tb2{{top:136.2mm}}
-.in .big3{{border-top-width:.5mm}}.big3 div{{align-items:center;line-height:10mm;border-bottom-width:.25mm}}.big3 dt{{font-size:3.6mm;font-weight:640}}.big3 dd{{font-size:5.4mm;font-weight:780;letter-spacing:-.02em}}.big3 div:nth-child(2) dd{{font-size:4.4mm;font-weight:720}}
-.bx{{left:11mm;right:11mm}}.dv{{top:189mm;border:.3mm solid;display:flex;justify-content:space-between;padding:0 3mm;line-height:8.4mm;font-size:3.3mm}}.dv b{{font-weight:700}}
+.in h2{{top:111mm}}.in .ko{{left:11mm;right:11mm;top:120.2mm;font-size:4.6mm;line-height:1.4;font-weight:700;letter-spacing:-.02em}}.in .tx{{top:130.4mm}}.in dl{{top:155mm}}.kb{{font-size:5.3mm!important;font-weight:800!important;white-space:nowrap}}.kb small{{font-size:4.5mm;font-weight:520;margin-right:1.2mm}}
+.in .big3{{border-top-width:.5mm}}.big3 div{{align-items:center;line-height:9mm;border-bottom-width:.12mm}}.big3 dt{{font-size:3.4mm;font-weight:640}}.big3 dd{{font-size:4.6mm;font-weight:760;letter-spacing:-.02em}}.big3 div:nth-child(2) dd{{font-size:4mm;font-weight:720}}
+.bx{{left:11mm;right:11mm}}.dv{{top:185.6mm;border:.3mm solid;display:flex;justify-content:space-between;padding:0 3mm;line-height:8.4mm;font-size:3.3mm}}.dv b{{font-weight:700}}
 .one{{top:179.6mm;background:{TONE};padding:2.6mm 3mm 2.8mm}}.one p{{font-size:2.95mm;line-height:1.6;letter-spacing:-.01em}}.one p:first-child{{display:flex;justify-content:space-between;font-size:4mm;line-height:1.3;margin-bottom:1.2mm}}.one b,.cs b{{font-weight:740}}
 .cs{{top:166.8mm;height:20.8mm;background:{TONE};display:flex}}.cs img{{display:block;width:24mm;height:20.8mm;object-fit:cover}}.cs div{{flex:1;padding:1.7mm 2mm 0 3mm;font-size:2.7mm;line-height:1.5;letter-spacing:-.02em}}.cs b{{display:block;font-size:3.4mm;line-height:1.35}}.cs p+b{{margin-top:.5mm;font-size:3.1mm}}
-.hr{{left:11mm;right:11mm;top:88.6mm}}.hr p{{display:flex;border-bottom:.12mm solid;line-height:6.3mm;font-size:3.05mm}}.hr p:first-child{{font-size:2.75mm;line-height:6mm}}.hr p>*{{width:24mm;text-align:right}}.hr p>:first-child{{width:30mm;text-align:left}}.hr b{{font-weight:660}}
+.hr{{left:11mm;right:11mm;top:88.6mm}}.hr p{{display:flex;border-bottom:.12mm solid;line-height:6.3mm;font-size:3.05mm}}.hr p:first-child{{font:700 2.6mm Archivo;font-stretch:125%;letter-spacing:.04em;line-height:6mm}}.hr p>*{{width:24mm;text-align:right}}.hr p>:first-child{{width:30mm;text-align:left}}.hr b{{font-weight:660}}
 .note{{left:11mm;right:11mm;top:186.4mm;font-size:2.6mm}}
 dl{{left:11mm;right:11mm;border-top:.25mm solid}}dl div{{display:flex;justify-content:space-between;border-bottom:.12mm solid;line-height:6.9mm;font-size:3.05mm}}dd{{font-weight:660}}
 .out>h2{{top:13mm}}.out .tx{{top:21.6mm}}.out .pk{{top:auto;bottom:10.5mm}}
