@@ -17,7 +17,7 @@ export const LIVE = ['paid', 'making', 'ready', 'out'];
 export const FAQ = {
   '배달되나요?': '네, 니트커피 주변이라면 어디든 반갑게 가져다드립니다. 12만원부터 주문하실 수 있고 배달비는 없습니다.',
   '오늘 주문되나요?': '음료 49잔까지는 받으실 시간 3시간 전에 주문하시면 됩니다. 50잔부터는 전날 오후 3시, 디저트가 있으면 전날 낮 12시까지입니다.',
-  '세금계산서 되나요?': '네. 계좌이체로 결제하시고 세금계산서를 고르시면 됩니다. 카드로 결제하시면 카드 영수증이 세금계산서를 대신합니다.',
+  '세금계산서 되나요?': '네. 주문하실 때 세금계산서를 고르시고, 확정된 뒤 계좌로 입금하시면 됩니다. 카드로 결제하시면 카드 영수증이 세금계산서를 대신합니다.',
   '취소하면 환불되나요?': '음료만 주문하셨다면 받으실 시간 2시간 전, 디저트가 있으면 전날 오후 3시까지 전액 환불해 드립니다.',
 };
 const HOUR = 3600000, MINUTE = 60000;
@@ -45,7 +45,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
   const mine = t => (typeof t === 'string' && store.byToken(t)) || stop('주문을 찾을 수 없습니다.', 404);
   const when = o => at(o.date, o.time);
   // 매장이 직접 결제받는 주문. 결제창 한도를 넘거나, 온라인 결제를 아직 연결하지 않았을 때입니다. 한번 그렇게 안내한 주문은 나중에 결제를 연결해도 바뀌지 않습니다.
-  const direct = o => !!(o.direct || pay.off || byShop(o.total));
+  const direct = o => !!(o.direct || pay.off || byShop(o.total, o.proof));
   const add = (o, from, t) => { o.messages.push({ from, text: t, at: now() }); };
   const tell = (o, t) => { add(o, 'system', t); store.save(o); emit(o, t); };
   const need = (o, ...s) => s.includes(o.status) || stop(`지금은 '${STATUS[o.status]}' 상태라 할 수 없습니다.`, 409);
@@ -162,7 +162,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       const o = store.get(String(id ?? '').replace(/\s/g, '').toUpperCase()), d = v => String(v ?? '').replace(/\D/g, '');
       return o && o.phone && o.status !== 'inquiry' && d(o.phone) === d(phone) ? o : stop('주문 번호와 휴대전화 번호를 다시 확인해 주세요.', 404);
     },
-    toPay(token, method) { const o = mine(token); need(o, 'pay'); settled(o); if (direct(o)) stop('이 주문의 결제 방법은 매장에서 따로 알려 드립니다. 채팅이나 전화로 문의해 주세요.'); if (method === 'CARD' && !waysFor(o.total).includes('CARD')) stop(`카드로는 한 번에 ${won(RULES.cardMax)}까지 결제하실 수 있습니다. 계좌이체로 결제해 주세요.`); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
+    toPay(token, method) { const o = mine(token); need(o, 'pay'); settled(o); if (direct(o)) stop('이 주문의 결제 방법은 매장에서 따로 알려 드립니다. 채팅이나 전화로 문의해 주세요.'); if (method === 'CARD' && !waysFor(o.total).includes('CARD')) stop(`카드로는 한 번에 ${won(RULES.cardMax)}까지 결제하실 수 있습니다. 계좌이체로 결제해 주세요.`); if (method === 'TRANSFER' && !waysFor(o.total).includes('TRANSFER')) stop('지금은 카드로만 결제하실 수 있습니다.'); if (now() > o.deadline) stop('결제 시한이 지났습니다. 시간을 바꿔 다시 주문해 주세요.', 409); return o; },
     see(token) { const o = mine(token); if (o.seenGuest !== o.messages.length) { o.seenGuest = o.messages.length; store.save(o); emit(o); } return o; },
     peek: token => mine(token), // 읽은 것으로 적지 않고 상태만
     quote: token => quote(mine(token)),
