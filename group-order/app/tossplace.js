@@ -7,12 +7,11 @@ const SHORT = { bas: '바질레몬 에이드', van: '바닐라라떼', fsc: '솔
 export const sheetName = l => { const m = MENU.find(x => x.id === String(l.key).split('-')[0]); return m ? [TEMPS[l.temp], SHORT[m.id] || m.name, BEAN[l.bean]].filter(Boolean).join(' ') : l.label; };
 // 주문서 맨 위 '주문번호' 칸에 받는 날과 시각, 이름을 적습니다. 사이트의 주문 번호는 요청 칸에 있습니다.
 export const sheetTitle = o => `${+o.date.slice(5, 7)}/${+o.date.slice(8)}(${'일월화수목금토'[new Date(o.date).getUTCDay()]}) ${o.time} ${o.way === 'delivery' ? '배달' : '픽업'} ${o.name}`.slice(0, 64);
-// 주문서에서 큰 글자로 나오는 곳은 메뉴뿐이라, 받는 시각과 이름을 0원짜리 첫 줄로 넣습니다. 총주문은 1 늘어납니다.
-const wide = c => c.charCodeAt(0) > 255 ? 2 : 1;
-export const sheetHead = o => { let n = 0; return [...`${o.time} ${o.way === 'delivery' ? '배달' : '픽업'} ${o.name}`].filter(c => (n += wide(c)) <= 19).join('').trim(); };
-// 며칠 뒤 주문도 있는 접수용 주문서에는 날짜를 큰 글자로 넣습니다. 이름은 주문번호 칸에 있습니다.
-const askHead = o => `${+o.date.slice(5, 7)}/${+o.date.slice(8)} ${o.time} ${o.way === 'delivery' ? '배달' : '픽업'}`;
-const rows = (o, head, free) => [{ key: '', label: head, kind: 'head', price: 0, qty: 1 }, ...o.lines].map(l => ({
+// 주문서에서 큰 글자로 나오는 곳은 메뉴뿐이라, 받는 시각과 이름, 주소를 0원짜리 줄로 먼저 넣습니다. 총주문은 그만큼 늘어나니 실제 수량은 요청 칸에 적습니다.
+// 며칠 뒤 주문도 있는 접수용 주문서에는 날짜도 넣습니다.
+const BIG = 60, when = o => `${o.time} ${o.way === 'delivery' ? '배달' : '픽업'}`, askHead = o => `${+o.date.slice(5, 7)}/${+o.date.slice(8)} ${when(o)}`;
+const heads = (o, time) => [time, `이름 ${o.name}`, o.way === 'delivery' && `주소 ${o.addr}`.slice(0, BIG)].filter(Boolean).map(label => ({ key: '', label, kind: 'head', price: 0, qty: 1 }));
+const rows = (o, time, free) => [...heads(o, time), ...o.lines].map(l => ({
   diningOption: o.way === 'delivery' ? 'DELIVERY' : 'PICKUP', targetType: 'AD_HOC', quantity: l.qty,
   item: { title: sheetName(l), category: { title: { head: '단체주문 시간', drink: '단체주문 음료', plate: '단체주문 포장' }[l.kind] || '단체주문 디저트' } },
   itemPrice: { title: '기본', priceType: 'FIXED', priceUnit: 1, priceValue: free ? 0 : l.price, isTaxFree: false, taxInclusive: true },
@@ -20,6 +19,9 @@ const rows = (o, head, free) => [{ key: '', label: head, kind: 'head', price: 0,
 const ZERO = { listPrice: 0, discountAmount: 0, serviceChargeAmount: 0, tipAmount: 0, taxAmount: 0, supplyAmount: 0, taxExemptAmount: 0, totalAmount: 0 };
 const askKey = o => `${o.id}-R`;
 const cups = o => ['drink', 'dessert'].map(k => [k, o.lines.reduce((n, l) => n + (l.kind === k ? l.qty : 0), 0)]).filter(x => x[1]).map(([k, n]) => k === 'drink' ? `음료 ${n}잔` : `디저트 ${n}개`).join(', ');
+const asks = o => [...(o.requests || []), o.memo].filter(Boolean).join(', ');
+// 칸마다 이름표를 붙입니다. 250자에서 잘리니 길 수 있는 요청을 맨 뒤에 둡니다.
+const note = (o, first, more = []) => [first, `이름: ${o.name}`, o.way === 'delivery' && `주소 ${o.addr}`.length > BIG && `주소: ${o.addr}`, `수량: ${cups(o)}`, ...more, o.receive && `받는 방식: ${o.receive}`, `번호: ${o.id}`, asks(o) && `요청: ${asks(o)}`].filter(Boolean).join('\n').slice(0, 250);
 const HINT = {
   401: '연결 키가 맞지 않습니다.',
   403: '이 매장에서 앱이 켜져 있는지, 앱 권한에 주문·결제 쓰기가 있는지 확인해 주세요.',
@@ -48,8 +50,8 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
       const body = {
         order: {
           orderKey: o.id, orderNumber: sheetTitle(o), openedAt: new Date(now).toISOString(),
-          memo: [trial ? '체험 주문, 만들지 마세요' : free && '매장에서 직접 결제받음', cups(o), o.way === 'delivery' && o.addr, o.receive, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
-          lineItems: rows(o, sheetHead(o), free),
+          memo: note(o, trial ? '체험 주문, 만들지 마세요' : free && '매장에서 직접 결제받음'),
+          lineItems: rows(o, when(o), free),
           chargePrice: { listPrice: list, discountAmount: net - list, serviceChargeAmount: 0, totalAmount: net, ...money },
         },
         payments: free ? [] : [{ approvedAt: new Date(o.payment.at).toISOString(), amount: net, ...money, pgDetails: { provider: 'NHN KCP', transactionId: o.payment.key.slice(0, 128) } }],
@@ -63,7 +65,7 @@ export function createPlace({ accessKey, secretKey, merchantId, base = 'https://
     async ask(o, now) {
       const body = { order: {
         orderKey: askKey(o), orderNumber: sheetTitle(o), requestedInfo: { requestedAt: new Date(now).toISOString(), expiredAt: new Date(Date.parse(`${o.date}T${o.time}:00+09:00`) - 3600000).toISOString() },
-        memo: ['접수 확인용, 아직 만들지 마세요', `${cups(o)}, 합계 ${o.total.toLocaleString('ko-KR')}원`, o.why?.length && `확인할 것: ${o.why.join(', ')}`, o.way === 'delivery' && o.addr, ...(o.requests || []), o.memo, o.id].filter(Boolean).join('\n').slice(0, 250),
+        memo: note(o, '접수 확인용, 아직 만들지 마세요', [`합계: ${o.total.toLocaleString('ko-KR')}원`, o.why?.length && `확인할 것: ${o.why.join(', ')}`]),
         lineItems: rows(o, askHead(o), true), chargePrice: ZERO }, payments: [] };
       try { return (await call('POST', '/order/orders?printOrderSheet=true', body)).id; }
       catch (e) { const had = await byKey(askKey(o)).catch(() => null); if (had?.id) return had.id; throw e; }
