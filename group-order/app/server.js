@@ -14,7 +14,7 @@ import { createNotify, TEMPLATES } from './notify.js';
 import { createHq, totals } from './hq.js';
 
 const DAY = 86400000, PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.woff2': 'font/woff2' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' };
 
 export function createApp(env = process.env, { now = Date.now } = {}) {
   const demo = env.DEMO === '1', keys = [env.KCP_SITE_CODE, env.KCP_CERT, env.KCP_KEY, env.KCP_KEY_PASSWORD];

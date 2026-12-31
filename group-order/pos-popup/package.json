@@ -1,0 +1,9 @@
+{
+  "name": "knit-group-order-popup",
+  "version": "1.0.0",
+  "private": true,
+  "main": "src/index.js",
+  "scripts": { "test": "node --test", "zip": "webpack --config webpack.config.mjs && zip -r popup.zip dist" },
+  "dependencies": { "@tossplace/pos-plugin-sdk": "0.1.0" },
+  "devDependencies": { "@tossplace/pos-plugin-test": "0.0.9", "webpack": "^5", "webpack-cli": "^6" }
+}
