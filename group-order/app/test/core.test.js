@@ -14,7 +14,7 @@ function setup(clock = at(WED, '08:00'), more = {}) {
   const input = (x = {}) => ({ way: 'pickup', date: WED, time: '15:00', qty: { 'ame-ice-cotton': 20 }, name: '홍길동', phone: '010-0000-0000', proof: '카드 영수증', ...x });
   const ok = async x => core.shop.act(core.guest.order(input(x)).id, 'approve'); // 접수하고 매장이 확정까지
   const paid = async x => { const o = await ok(x); return core.confirmPayment(o.id, o.total, 'k' + o.id, async () => ({ method: '카드' })); };
-  return { core, env, refunds, input, ok, paid, store };
+  return { core, env, refunds, input, ok, paid, store, pay };
 }
 const rej = (p, re) => a.rejects(async () => p(), re);
 
@@ -158,3 +158,11 @@ test('결제창 계좌이체를 닫으면 카드만 화면에서 받고, 증빙�
     for (const x of [tax, { proof: '현금영수증', cashUse: 'personal', cashNo: '01000000000' }, { date: '2027-01-15', qty: { 'ame-ice-cotton': RULES.cardMax / 5000 + 1 } }]) {
       const o = await s.ok(x); a.equal(s.core.forGuest(o).payInfo, '예시은행 000'); a.throws(() => s.core.guest.toPay(o.token, 'CARD'), /따로 알려/); a.equal((await s.core.shop.act(o.id, 'paidself', { method: '계좌 입금' })).status, 'paid'); }
   } finally { RULES.transferMax = 2000000; } });
+test('포스에서 접수하면 확정하고 거절하면 닫으며, 체험 중에는 매장이 누를 때만 넣는다', async () => {
+  const still = () => new Promise(r => setTimeout(r, 15)), log = []; let say = null;
+  const pos = { ask: async o => { log.push('ask ' + o.id); return 1; }, asked: async () => say, askEnd: async o => { log.push('end ' + o.id); }, send: async () => 2, cancel: async () => {} }, s = setup(undefined, { pos }), go = async o => { s.core.tick(); await still(); s.core.tick(); await still(); return s.store.get(o.id); };
+  let o = s.core.guest.order(s.input()); a.equal((await go(o)).status, 'review'); a.equal(s.core.forGuest(s.store.get(o.id)).ask, undefined); say = 'yes'; a.equal((await go(o)).status, 'pay'); a.deepEqual(log, ['ask ' + o.id, 'end ' + o.id]);
+  say = null; o = s.core.guest.order(s.input()); await go(o); say = 'no'; o = await go(o); a.equal(o.status, 'cancelled'); a.match(o.messages.at(-1).text, /매장 사정으로/);
+  say = null; o = s.core.guest.order(s.input()); await go(o); await s.core.guest.cancel(o.token); await still(); a.equal(s.store.get(o.id).ask.end, true);
+  log.length = 0; s.pay.trial = true; o = s.core.guest.order(s.input()); await go(o); a.deepEqual(log, []); await s.core.shop.act(o.id, 'pos'); a.deepEqual(log, ['ask ' + o.id]);
+});
