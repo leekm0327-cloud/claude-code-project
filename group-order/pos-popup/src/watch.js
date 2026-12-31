@@ -2,7 +2,7 @@
 const SOUND = { url: 'https://order.knitcoffee.co.kr/sound/new-order.mp3', volume: 40 };
 const day = ms => new Date(ms).toISOString().slice(0, 10);
 const ours = o => o.orderState === 'REQUESTED' && /^KN.+-R$/.test(o.orderKey);
-const line = o => [o.lineItems.find(l => l.item.category.title === '단체주문 시간')?.item.title, (o.memo || '').split('\n')[1]].filter(Boolean).join(', ');
+const line = o => (o.memo || '').split('\n').filter(s => /^(TIME|NAME|QTY|TOTAL): /.test(s)).map(s => s.replace(/^.+?: /, '')).join(', ');
 
 exports.createWatch = (sdk, now = Date.now) => {
   const seen = new Set();
