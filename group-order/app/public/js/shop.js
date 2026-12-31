@@ -152,6 +152,7 @@ export function mountShop(root, api, { state = {}, print = null } = {}) {
     orders = new Map(list.map(o => [o.id, o])); seenPaid = new Set(list.filter(o => o.payment).map(o => o.id)); rows(); detail();
   };
   load().then(() => api.watch(live, load, ok => line('live', ok))); setInterval(async () => { await load(); if ([...orders.values()].some(o => loud(o, api.now()))) beep(); }, 60000);
-  document.addEventListener('visibilitychange', () => detail());
+  // 휴대전화는 다른 화면을 보는 동안 연결과 소리를 멈춥니다. 돌아오면 바로 다시 받습니다.
+  document.addEventListener('visibilitychange', () => { detail(); if (!document.hidden) { ac?.resume().catch(() => {}); load(); } });
   return { refresh: load };
 }
