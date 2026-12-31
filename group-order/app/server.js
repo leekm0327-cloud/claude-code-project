@@ -49,7 +49,7 @@ export function createApp(env = process.env, { now = Date.now } = {}) {
     if (db.prepare('SELECT 1 FROM emptied WHERE name=?').get(name)) return `체험 주문은 이미 비웠습니다(${name}).`;
     const all = db.prepare('SELECT body FROM orders').all().map(r => JSON.parse(r.body)), real = all.filter(o => o.hold || (o.payment && !isTrial(o)));
     if (real.length) return `실제 결제로 보이는 주문이 ${real.length}건 있어 비우지 않았습니다: ${real.map(o => o.id).join(', ')}`;
-    const copy = `${file}.before-${name}`, left = all.filter(o => o.pos?.id && !o.pos.cancelled).map(o => o.id);
+    const copy = `${file}.before-${name}`, left = all.filter(o => (o.pos?.id && !o.pos.cancelled) || (o.ask?.id && !o.ask.end)).map(o => o.id);
     rmSync(copy, { force: true }); db.prepare('VACUUM INTO ?').run(copy);
     db.exec('BEGIN IMMEDIATE'); try { db.exec('DELETE FROM orders'); db.prepare('INSERT INTO emptied VALUES(?,?)').run(name, now()); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
     return `체험 주문 ${all.length}건을 비웠습니다. 비우기 전 파일: ${copy}${left.length ? `. 토스 포스에서 취소를 확인하지 못한 주문: ${left.join(', ')}` : ''}`;

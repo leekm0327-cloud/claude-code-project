@@ -203,6 +203,21 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     catch (e) { catchUp(o); const tries = (o.pos?.tries || 0) + 1; o.pos = { ...o.pos, tries, error: e.message, next: now() + Math.min(2 ** tries, 30) * MINUTE }; }
     store.save(o); emit(o); return o;
   });
+  // 새 주문은 포스에 '접수 전' 주문으로 따로 넣습니다. 포스에서 접수하거나 거절하면 여기서도 확정하거나 닫고, 확정이 끝난 접수용 주문은 포스에서 치웁니다.
+  // 체험 중에는 누구나 주문을 적을 수 있어 저절로 넣지 않고, 매장이 '지금 넣기'를 눌렀을 때만 넣습니다.
+  // shortcut: 포스의 답을 1분마다 물어봅니다. 더 빨라야 하면 토스 웹훅으로 바꿉니다.
+  const askNew = (o, force) => pos && o.status === 'review' && !o.ask?.id && (force || (!pay.trial && now() >= (o.ask?.next || 0)));
+  const askOld = o => pos && o.status !== 'review' && o.ask?.id && !o.ask.end && now() >= (o.ask.next || 0);
+  const syncAsk = async (id, force) => {
+    let said = null;
+    const r = await lock(id, async () => {
+      const o = find(id), fresh = askNew(o, force), old = askOld(o); if (!fresh && !old && !(pos && o.status === 'review' && o.ask?.id)) return o;
+      let ask; try { ask = fresh ? { id: String(await pos.ask(o, now())), at: now() } : old ? (await pos.askEnd(o), { ...o.ask, end: true, error: null }) : (said = await pos.asked(o), { ...o.ask, error: null }); }
+      catch (e) { const tries = (o.ask?.tries || 0) + 1; ask = { ...o.ask, tries, error: e.message, next: now() + Math.min(2 ** tries, 30) * MINUTE }; }
+      catchUp(o); if (JSON.stringify(o.ask) !== JSON.stringify(ask)) { o.ask = ask; store.save(o); emit(o); } return o;
+    });
+    return !said ? r : act(id, said === 'yes' ? 'approve' : 'decline', { reason: '매장 사정으로 이번 주문은 받기 어렵습니다.' }).then(kick);
+  };
   // 답이 없으면 이미 나갔을 수 있어 한 번만 더 보내고, 거절되면 네 번까지 보냅니다.
   // note: 주문 안내, reply: 손님이 아직 못 본 매장의 답, alert: 매장 휴대전화로 가는 알림
   const waits = n => notify && n && !n.sent && n.tries < 4 && now() >= n.next;
@@ -225,7 +240,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
     o[k] = r ? { ...n, group: null, ...(!r.ok && { sent: null, tries: 4, error: r.error }) } : { ...n, looks, look: now() + 2 ** looks * MINUTE, ...(looks >= 5 && { group: null }) };
     store.save(o); if (r) emit(o); return o;
   });
-  const kick = o => { if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); for (const k in SENDS) if (SENDS[k].due(o)) syncSend(o.id, k).catch(() => {}); else if (unseen(o[k])) syncSeen(o.id, k).catch(() => {}); return o; };
+  const kick = o => { if (askNew(o) || askOld(o)) syncAsk(o.id).catch(() => {}); if (posDue(o) || posUndo(o)) syncPos(o.id).catch(() => {}); for (const k in SENDS) if (SENDS[k].due(o)) syncSend(o.id, k).catch(() => {}); else if (unseen(o[k])) syncSeen(o.id, k).catch(() => {}); return o; };
   const confirmPayment = (...x) => settle(...x).then(kick);
   // ref: 결제창을 열 때마다 새로 붙인 번호. 승인을 요청하기 전에 hold를 남겨, 답을 못 받거나 서버가 꺼져도 두 번 결제되지 않게 합니다.
   const record = (o, ref, p) => { o.payment = { key: p.key || ref, ref, amount: o.total, method: p.method, receipt: p.receipt || null, ...(p.direct && { direct: true }), ...(p.cash && { cash: p.cash }), at: now(), refunded: 0, refunds: [] }; delete o.hold; o.status = 'paid'; tell(o, `결제를 확인했습니다. 받으실 시간은 ${say(when(o))}, ${how(o)}.${p.cash?.no ? ' 현금영수증도 발행되었습니다.' : ''}`); return o; };
@@ -251,7 +266,7 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       // 손님이 화면에서 바로 보면 알림을 보내지 않도록 1분 기다립니다. 못 본 답이 쌓여도 알림은 한 번만 보냅니다.
       if (notify && o.phone && !(o.reply && o.seenGuest < o.reply.n)) o.reply = { n: o.messages.length, at: now(), tries: 0, next: now() + MINUTE };
       store.save(o); emit(o, `니트커피: ${o.messages.at(-1).text}`); return o; },
-    act: (id, action, arg) => action === 'pos' ? syncPos(id, true) : act(id, action, arg).then(kick),
+    act: (id, action, arg) => action === 'pos' ? (find(id).status === 'review' ? syncAsk(id, true) : syncPos(id, true)) : act(id, action, arg).then(kick),
   };
   const act = (id, action, arg = {}) => lock(id, async () => {
       const o = find(id); if (!['paidyes', 'paidno', 'regive', 'gaveback', 'proof'].includes(action)) { if (o.hold) stop('결제가 되었는지 먼저 확인해 주세요.', 409); if (o.owed) stop('환불을 먼저 마쳐 주세요.', 409); }
@@ -316,10 +331,10 @@ export function createCore({ store, pay, pos = null, notify = null, settings = (
       if (o.status === 'review' && t > when(o) - HOUR) { o.status = 'cancelled'; plan(o, 'no', '매장에서 제때 확인하지 못했습니다. 죄송합니다.'); tell(o, '매장에서 제때 확인하지 못해 주문을 받지 못했습니다. 죄송합니다. 시간을 바꿔 다시 주문하시거나 010-8412-0613으로 전화해 주세요.'); }
       if (o.status === 'review' && t > when(o) - 2 * HOUR && notify?.shops && o.alert?.kind !== 'late') { ring(o, 'late'); store.save(o); } // 자동으로 닫히기 한 시간 전에 한 번 더
       if (o.status === 'ready' && o.way === 'pickup' && !o.reminded && t >= when(o) + 10 * MINUTE) { o.reminded = true; tell(o, `주문하신 메뉴가 준비되어 있습니다. ${say(noShowAt(o))}까지 보관합니다. 늦으시면 이곳에 알려 주세요.`); }
-      kick(o);
+      kick(o); if (pos && o.status === 'review' && o.ask?.id) syncAsk(o.id).catch(() => {});
     }
   }
   // 손님에게 보내도 되는 값만 고릅니다.
-  const forGuest = o => { const { why, seenShop, proofDone, pos: _, note, reply, alert, gone, payment, hold, owed, closeAt, ...x } = o; return { ...x, checking: !!hold, ...(owed && o.status === 'cancelled' && { owing: owed.amount }), ...(o.status === 'pay' && o.direct && { payInfo: settings().payInfo }), payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
+  const forGuest = o => { const { why, seenShop, proofDone, pos: _, ask, note, reply, alert, gone, payment, hold, owed, closeAt, ...x } = o; return { ...x, checking: !!hold, ...(owed && o.status === 'cancelled' && { owing: owed.amount }), ...(o.status === 'pay' && o.direct && { payInfo: settings().payInfo }), payment: payment && { amount: payment.amount, refunded: payment.refunded, method: payment.method, receipt: payment.receipt } }; };
   return { guest, shop, confirmPayment, tick, quote, noShowAt, forGuest };
 }
