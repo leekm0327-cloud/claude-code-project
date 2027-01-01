@@ -6,16 +6,18 @@
 
 | 위치 | 내용 |
 | --- | --- |
-| `group-order/print/` | 인포그래픽(A3), 전단(A5 앞뒤), 제안서(A4) PDF |
-| `group-order/src/build.py` | 네 장의 문구와 디자인. 글이나 숫자는 여기서 고칩니다 |
+| `group-order/print/` | 인포그래픽(A3), 전단(A5 앞뒤), 제안서(A4), 카운터 안내판(A5) PDF |
+| `group-order/src/build.py` | 인쇄물의 문구와 디자인. 글이나 숫자는 여기서 고칩니다 |
 | `group-order/src/pdf.js` | 화면을 PDF로 뽑고 넘친 글자가 있는지 확인합니다 |
+| `group-order/src/card.py`, `card.js`, `card_svg.js` | 가져가는 카드 시리즈(세로 50x90mm, 재단 여백 1mm). 앞면 네 가지에 같은 뒷면. 인쇄용은 `print/니트커피_카드_1`부터 `4`까지, 직접 고치는 SVG는 `print/카드_편집용/`(글꼴 Pretendard, Archivo 필요). |
+| `group-order/src/screen.py`, `screen.js`, `screen_svg.js`, `screen_photo.py` | 카드와 같은 그림체의 4단 병풍 소개서(한 면 100x210mm, 재단 여백 3mm). 디저트 사진은 `screen_photo.py`가 `photos/ink`에서 만듭니다. 확정한 색은 딥그린이라 `screen`으로 시작하는 앞의 세 파일은 뒤에 `green`을 붙여 실행합니다. 가격은 주문 사이트의 목록을 읽습니다. 결과는 `print/니트커피_단체주문_병풍소개서.pdf`와 `print/병풍소개서_편집용/`. |
 | `group-order/app/` | 주문, 결제, 채팅 시스템. 손님 화면은 `/`, 매장 화면은 `/shop` |
 | `group-order/later/` | 포장 방법을 정한 뒤 다시 쓸 3D 포장 그림. 지금은 쓰지 않습니다 |
 | `group-order/photos/cutouts/` | 디저트 배경을 지운 원본 크기 사진(PNG). 나중에 포장 예시를 합성할 때 씁니다. 파일 이름은 `menu.js`의 메뉴 번호와 같습니다 |
 | `group-order/docs/` | 문의 글 초안 |
 | `group-order/assets/` | 로고. 작은 이미지를 따라 그린 것이라 인쇄 전에 원본으로 바꿔야 합니다 |
 
-PDF 다시 만들기 (Python 3, Node.js, Playwright, poppler 필요, 글꼴은 Google Fonts에서 받음):
+PDF 다시 만들기 (Python 3와 segno, Node.js, Playwright, poppler 필요, 글꼴은 Google Fonts에서 받음):
 
 ```sh
 python3 group-order/src/build.py
@@ -24,9 +26,10 @@ cd group-order/build
 pdfunite Flyer-Front.pdf Flyer-Back.pdf ../print/니트커피_단체주문_전단_A5.pdf
 cp Main.pdf ../print/니트커피_단체주문_인포그래픽_A3.pdf
 cp Proposal.pdf ../print/니트커피_단체주문_제안서_A4.pdf
+cp Counter.pdf ../print/니트커피_단체주문_카운터안내판_A5.pdf
 ```
 
-아직 인쇄용 확정본이 아닙니다. 이른 시간 주문 마감(전날 17시)은 제안값이고, QR은 자리만 비워 두었습니다.
+아직 인쇄용 확정본이 아닙니다. 이른 시간 주문 마감(전날 17시)은 제안값이고, QR은 주문 사이트로 연결됩니다. QR마다 붙은 `from`은 아직 사이트에서 기록하지 않습니다.
 
 ## 주문 시스템 켜기
 

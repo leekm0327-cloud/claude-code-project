@@ -1,4 +1,4 @@
-import json,math,datetime,os
+import json,math,datetime,os,segno  # segno: QR (pip install segno)
 R=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P=R+'/build/project/'; L=R+'/build/local/'
 for d in (P,L): os.makedirs(d,exist_ok=True)
 INK,G75,G55,G35,G20,G10='#20251B','#585C54','#848782','#B1B3AF','#D2D3D1','#E9E9E8'
@@ -87,7 +87,7 @@ for i,s in enumerate(steps):
 flow=f'<div style="position:relative;height:{ch*2+gapv}px">{fl}</div>'
 def q(n,rng,due,why,solid=None): return f'<div style="width:216px;display:flex;flex-direction:column;justify-content:flex-end;gap:14px">{minis(n,solid) if n else '<div style="display:flex;align-items:flex-end;gap:12px">'+cup(5,84)+fin(108)+'</div>'}<div style="border-top:1.5px solid {INK};padding-top:10px;display:flex;flex-direction:column;gap:3px"><div style="font-family:{SER};font-weight:700;font-size:28px;line-height:1.25">{rng}</div><div style="font-weight:700;font-size:18px">{due}</div><div style="font-size:16px;color:{G75}">{why}</div></div></div>'
 qty=f'<div style="display:flex;justify-content:space-between;align-items:stretch">{q(49,"음료 1~49잔","3시간 전까지","당일 주문도 됩니다",1)}{q(50,"음료 50잔부터","전날 오후 3시까지","하루 한도는 없습니다")}{q(0,"디저트가 있으면","전날 낮 12시까지","밑작업할 시간이 필요합니다")}<div style="width:228px;box-sizing:border-box;background:{G10};border-radius:6px;padding:22px 20px;display:flex;flex-direction:column;gap:12px"><div style="font-size:16px;font-weight:700">파고들 자리</div><div style="font-family:{SER};font-weight:700;font-size:40px;line-height:1.1">24~49잔</div><div style="font-size:16px;line-height:1.6">스타벅스 배달 단체주문은 50잔부터, 영업일 4일 전까지 신청해야 합니다. 니트커피는 12만원, 아메리카노 24잔부터 배달하고 당일 3시간 전까지 받습니다.</div><div style="margin-top:auto;font-size:13px;line-height:1.5;color:{G75}">스타벅스 공식 단체주문 안내, 2026년 12월 확인</div></div></div>'
-SETS=[('모닝 세트','커피 한 잔','5,000원부터','아침 회의, 교육'),('미팅 세트','커피와 휘낭시에','8,200원부터','외부 손님, 워크숍'),('직접 고르기','음료·디저트 모두','메뉴판 가격','인원과 취향에 맞게')]
+SETS=[('커피만','아메리카노 한 잔','5,000원부터','아침 회의, 교육'),('1인 세트','커피와 휘낭시에','8,200원부터','외부 손님, 워크숍'),('하나씩 고르기','음료·디저트 모두','메뉴판 가격','인원과 취향에 맞게')]
 sets='<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px">'+''.join(f'<div style="display:flex;align-items:flex-end;gap:18px">{setpic(k,92)}<div style="display:flex;flex-direction:column;gap:2px"><div style="font-size:16px;color:{G75}">{a}</div><div style="font-weight:700;font-size:18px">{b}</div><div style="font-family:{SER};font-weight:700;font-size:23px">{c}</div></div></div>' for k,(a,b,c,d) in enumerate(SETS))+'</div>'
 rows=[('회사 총무·인사팀','회의·교육을 준비하는 담당자','제안서'),('빌딩 안내데스크·공유오피스','오늘 회의가 있는 입주사','전단'),('호텔·행사장','행사를 맡은 기획자','제안서, 전단'),('니트커피 카운터','매일 오는 직장인 손님','전단')]
 th=f'text-align:left;font-size:15px;font-weight:500;color:{G75};padding:0 10px 8px 0;border-bottom:1.5px solid {INK}'; td=f'font-size:16px;line-height:1.4;padding:10px 10px 10px 0;border-bottom:1px solid {G35};vertical-align:top;text-align:left'
@@ -109,15 +109,27 @@ write('Flyer-Front','전단 앞면',559,794,body,'38px 42px 40px')
 
 # ---------- 전단 뒤
 PHONE,MAIL='070-7717-0613','knitcoffee00@gmail.com'
-def qr(s): return f'<div data-picture-slot="contain" style="width:{s}px;height:{s}px;flex:none;box-sizing:border-box;border:1.5px dashed {G75};background:#fff;color:{G75};display:flex;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:1.4">QR 자리</div>'
+SITE='https://order.knitcoffee.co.kr/'
+def qr(s,src):
+    # src: 어디서 찍었는지 구분하는 이름. 사이트는 아직 기록하지 않지만, 기록을 시작해도 인쇄물을 바꾸지 않아도 됩니다.
+    m=[list(x) for x in segno.make(f'{SITE}?from={src}',error='m',boost_error=False).matrix]; k=len(m)
+    d=''.join(f'M{x} {y}h1v1h-1z' for y,row in enumerate(m) for x,v in enumerate(row) if v)
+    return f'<svg role="img" aria-label="단체주문 주소 QR" viewBox="-4 -4 {k+8} {k+8}" width="{s}" height="{s}" shape-rendering="crispEdges" style="display:block;flex:none;background:#fff"><path d="{d}" fill="{INK}"></path></svg>'
 sb=''.join(f'<div style="display:flex;align-items:center;gap:16px;padding:9px 0;border-bottom:1px solid {G35}"><div style="width:112px;flex:none;display:flex;justify-content:center">{setpic(k,60)}</div><div style="flex:1;display:flex;flex-direction:column;gap:1px"><div style="font-weight:700;font-size:18px">{a}</div><div style="font-size:15px;color:{G75}">{b}</div></div><div style="font-family:{SER};font-weight:700;font-size:21px;white-space:nowrap">{c}</div></div>' for k,(a,b,c,d) in enumerate(SETS))
 du=[('음료 1~49잔','받기 3시간 전'),('음료 50잔부터','전날 오후 3시'),('디저트 포함','전날 낮 12시')]
 dl='<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">'+''.join(f'<div style="border-top:1.5px solid {INK};padding-top:8px;display:flex;flex-direction:column;gap:1px"><div style="font-family:{SER};font-weight:700;font-size:20px">{a}</div><div style="font-size:15px">{b}</div></div>' for a,b in du)+'</div>'
 H=f'margin:0;font-family:{SER};font-weight:700;font-size:24px;line-height:1.3'
-body=f'''<div><h2 style="{H};padding-bottom:10px;border-bottom:1.5px solid {INK}">인원수대로 준비해 드립니다</h2>{sb}<p style="margin:10px 0 0;font-size:13px;line-height:1.55;color:{G75}">1인 기준 매장 판매가입니다. 고르시는 메뉴에 따라 가격이 달라집니다.</p></div>
+body=f'''<div><h2 style="{H};padding-bottom:10px;border-bottom:1.5px solid {INK}">인원수대로 준비해 드립니다</h2>{sb}<p style="margin:10px 0 0;font-size:13px;line-height:1.55;color:{G75}">1인 기준 매장 판매가입니다. 고르시는 메뉴에 따라 가격이 달라집니다. 디저트를 한 분씩 따로 담으시면 1인 500원이 더해집니다.</p></div>
 <div style="display:flex;flex-direction:column;gap:14px"><h2 style="{H}">이때까지 알려 주세요</h2>{dl}<p style="margin:0;font-size:15px;line-height:1.6"><b>픽업은 한 잔부터, 배달은 12만원부터 받습니다.</b> 매장에서 걸어서 10분 안은 배달비가 없습니다. 아침 일찍 받으실 주문은 전날 오후 5시까지 알려 주세요.</p></div>
-<div style="display:flex;gap:20px;align-items:center;border-top:1.5px solid {INK};padding-top:20px">{qr(108)}<div style="flex:1;display:flex;flex-direction:column;gap:3px"><div style="font-size:15px;font-weight:500">단체주문 문의</div><div style="font-family:{SER};font-weight:700;font-size:29px;line-height:1.2">{PHONE}</div><div style="font-size:14px">{MAIL}</div><div style="font-size:14px;line-height:1.5">서울 중구 소월로2길 30, 상가동 107호<br>주중 07~20시, 토·공휴일 09~20시, 일 09~18시</div></div></div>'''
+<div style="display:flex;gap:20px;align-items:center;border-top:1.5px solid {INK};padding-top:20px">{qr(124,'flyer')}<div style="flex:1;display:flex;flex-direction:column;gap:3px"><div style="font-size:15px;font-weight:700">order.knitcoffee.co.kr</div><div style="font-family:{SER};font-weight:700;font-size:29px;line-height:1.2">{PHONE}</div><div style="font-size:14px">{MAIL}</div><div style="font-size:14px;line-height:1.5">서울 중구 소월로2길 30, 상가동 107호<br>주중 07~20시, 토·공휴일 09~20시, 일 09~18시</div></div></div>'''
 write('Flyer-Back','전단 뒷면',559,794,body.replace('\n',''),'40px 42px')
+
+# ---------- 카운터 안내판 A5
+body=f'''<div style="display:flex;justify-content:space-between;align-items:flex-start"><h1 style="margin:0;font-family:{SER};font-weight:700;font-size:60px;line-height:1.18;letter-spacing:-2px;white-space:nowrap">회의 커피,<br>여기서<br>주문하세요.</h1>{logo(78)}</div>
+<div style="display:flex;justify-content:space-between">{"".join(cup(i,53) for i in (8,5,14,11,3,27))}</div>
+<div style="display:flex;gap:24px;align-items:center;border-top:1.5px solid {INK};padding-top:24px">{qr(210,'counter')}<div style="flex:1;display:flex;flex-direction:column;gap:12px"><div style="font-family:{SER};font-weight:700;font-size:25px;line-height:1.35">한 잔부터 픽업,<br>12만원부터 배달</div><div style="font-size:16px;line-height:1.6">음료는 49잔까지<br>받기 3시간 전에<br>주문하시면 됩니다.</div></div></div>
+<p style="margin:0;font-size:15px;line-height:1.6;color:{G75}">50잔부터는 전날 오후 3시, 디저트가 있으면 전날 낮 12시, 아침 일찍 받으실 주문은 전날 오후 5시까지입니다. 문의 {PHONE}</p>'''
+write('Counter','카운터 안내판',559,794,body.replace('\n',''),'44px 42px 42px')
 
 # ---------- 제안서 A4
 n=[10,20,30,50,100]; pr=[5000,8200]
@@ -128,11 +140,11 @@ HP=f'margin:0;font-family:{SER};font-weight:700;font-size:21px;line-height:1.3'
 def ln(a,b): return f'<div style="display:flex;gap:14px;padding:8px 0;border-bottom:1px solid {G35};font-size:16px;line-height:1.5"><div style="width:{118 if len(a)>4 else 60}px;flex:none;font-weight:700">{a}</div><div style="flex:1">{b}</div></div>'
 body=f'''<div style="display:flex;justify-content:space-between;align-items:flex-start"><div style="display:flex;flex-direction:column;gap:12px"><h1 style="margin:0;font-family:{SER};font-weight:700;font-size:42px;line-height:1.25;letter-spacing:-.5px">회의와 행사에 필요한 커피를<br>인원수대로 준비합니다</h1><p style="margin:0;font-size:16px;line-height:1.6;color:{G75}">총무·인사 담당자께 드리는 니트커피 단체주문 안내입니다.<br>픽업은 한 잔부터, 배달은 12만원부터 받습니다.</p></div>{logo(78)}</div>
 {s3}
-<div style="display:flex;flex-direction:column;gap:12px"><h2 style="{HP}">인원별 예상 금액</h2>{tt}<p style="margin:0;font-size:13px;line-height:1.5;color:{G75}">굵은 금액은 12만원 이상으로, 매장에서 걸어서 10분 안은 무료로 배달해 드립니다. 세트별 가장 낮은 매장 판매가로 계산했으며 고르신 메뉴에 따라 달라집니다.</p></div>
+<div style="display:flex;flex-direction:column;gap:12px"><h2 style="{HP}">인원별 예상 금액</h2>{tt}<p style="margin:0;font-size:13px;line-height:1.5;color:{G75}">굵은 금액은 12만원 이상으로, 매장에서 걸어서 10분 안은 무료로 배달해 드립니다. 세트별 가장 낮은 매장 판매가로 계산했으며 고르신 메뉴에 따라 달라집니다. 디저트를 한 분씩 따로 담으시면 1인 500원이 더해집니다.</p></div>
 <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px"><div style="display:flex;flex-direction:column;gap:6px"><h2 style="{HP}">주문 마감</h2><div>{ln("음료 1~49잔","받기 3시간 전")}{ln("음료 50잔부터","전날 오후 3시")}{ln("디저트 포함","전날 낮 12시")}</div></div><div style="display:flex;flex-direction:column;gap:6px"><h2 style="{HP}">주문 방법</h2><div>{ln("신청","날짜, 시간, 인원, 세트")}{ln("확정","총액 안내 후 결제")}{ln("받기","매장 픽업 또는 배달")}</div></div></div>
-<div style="display:flex;gap:22px;align-items:center;border-top:1.5px solid {INK};padding-top:22px">{qr(104)}<div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="font-family:{SER};font-weight:700;font-size:28px;line-height:1.2">{PHONE}</div><div style="font-size:16px">{MAIL}</div><div style="font-size:16px">서울 중구 소월로2길 30, 상가동 107호</div></div><p style="margin:0;width:200px;font-size:14px;line-height:1.6;color:{G75}">카드 영수증, 현금영수증, 세금계산서 중 하나를 발행해 드립니다. 후불은 받지 않습니다.</p></div>'''
+<div style="display:flex;gap:22px;align-items:center;border-top:1.5px solid {INK};padding-top:22px">{qr(124,'proposal')}<div style="flex:1;display:flex;flex-direction:column;gap:4px"><div style="font-family:{SER};font-weight:700;font-size:28px;line-height:1.2">{PHONE}</div><div style="font-size:16px;font-weight:700">order.knitcoffee.co.kr</div><div style="font-size:16px">{MAIL}</div><div style="font-size:16px">서울 중구 소월로2길 30, 상가동 107호</div></div><p style="margin:0;width:200px;font-size:14px;line-height:1.6;color:{G75}">카드 영수증, 현금영수증, 세금계산서 중 하나를 발행해 드립니다. 후불은 받지 않습니다.</p></div>'''
 write('Proposal','제안서',794,1123,body.replace('\n',''),'56px 64px 60px')
-for f in ('Main','Flyer-Front','Flyer-Back','Proposal'):
+for f in ('Main','Flyer-Front','Flyer-Back','Counter','Proposal'):
     for d,e in ((P,'.dc.html'),(L,'.html')):
         t=open(d+f+e).read().replace('box-sizing:border-box;padding:','box-sizing:border-box;justify-content:space-between;padding:',1) ; open(d+f+e,'w').write(t)
     print(f,len(t))
@@ -143,9 +155,10 @@ cj={"v":3,"createdOnFiles":{"v":1,"at":now},"title":"니트커피 단체주문 �
 "boards":{"Main.dc.html":{"x":0,"y":0,"w":1123,"h":1587,"title":"단체주문 인포그래픽 (A3)","page":"idea"},
 "Flyer-Front.dc.html":{"x":0,"y":0,"w":559,"h":794,"title":"전단 앞면 (A5)","page":"print"},
 "Flyer-Back.dc.html":{"x":639,"y":0,"w":559,"h":794,"title":"전단 뒷면 (A5)","page":"print"},
-"Proposal.dc.html":{"x":1278,"y":0,"w":794,"h":1123,"title":"제안서 (A4)","page":"print"}},
-"order":["Main.dc.html","Flyer-Front.dc.html","Flyer-Back.dc.html","Proposal.dc.html"],
-"notes":{"check1":{"x":0,"y":900,"w":559,"page":"print","fill":"orange","size":"m","text":"인쇄 전에 정할 것\n\n1. 이른 시간 주문은 전날 오후 5시까지 (제안값)\n2. 주문 페이지 주소가 나오면 QR 넣기"},
+"Proposal.dc.html":{"x":1278,"y":0,"w":794,"h":1123,"title":"제안서 (A4)","page":"print"},
+"Counter.dc.html":{"x":2152,"y":0,"w":559,"h":794,"title":"카운터 안내판 (A5)","page":"print"}},
+"order":["Main.dc.html","Flyer-Front.dc.html","Flyer-Back.dc.html","Proposal.dc.html","Counter.dc.html"],
+"notes":{"check1":{"x":0,"y":900,"w":559,"page":"print","fill":"orange","size":"m","text":"인쇄 전에 정할 것\n\n1. 이른 시간 주문은 전날 오후 5시까지 (제안값)"},
 "check2":{"x":639,"y":900,"w":559,"page":"print","fill":"gray","size":"m","text":"인쇄 전에 확인할 것\n\n- 주소: 공식몰은 상가동 107호, 다른 곳은 LG유플러스타워 1층\n- 로고: 화면용 그림을 따라 그린 것. 원본 파일로 교체 권장\n- 타르트: 가격이 출처마다 달라 뺐음"},
 "idea1":{"x":1203,"y":0,"w":420,"page":"idea","fill":"orange","size":"m","text":"토스포스 주문서 출력은 토스플레이스에 가능 여부를 확인해야 함."}},"designSystems":[]}
 json.dump(cj,open(P+'canvas.json','w'),ensure_ascii=False,indent=1)
